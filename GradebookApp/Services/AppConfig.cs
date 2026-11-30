@@ -16,6 +16,7 @@ namespace GradebookApp.Services
     {
         public SupabaseSettings Supabase { get; set; } = new SupabaseSettings();
         public string DefaultRoom { get; set; } = string.Empty;
+        public string MatAppUrl { get; set; } = "https://kalkulator-ucznia.vercel.app";
     }
 
     public static class AppConfig

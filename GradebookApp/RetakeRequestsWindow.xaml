@@ -1,7 +1,7 @@
 <Window x:Class="GradebookApp.RetakeRequestsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Lista chętnych na poprawy" Width="920" Height="580" WindowStartupLocation="CenterOwner"
+        Title="Lista chętnych na poprawy" Width="950" Height="580" WindowStartupLocation="CenterOwner"
         Background="#1E1E1E" Foreground="#E0E0E0">
     <Grid Margin="15">
         <Grid.RowDefinitions>
@@ -12,80 +12,106 @@
 
         <TextBlock Text="Uczniowie oczekujący na wyznaczenie terminu poprawy" FontSize="20" FontWeight="Bold" Foreground="#4DB6AC" Margin="0,0,0,15" HorizontalAlignment="Center"/>
 
-        <DataGrid x:Name="RequestsDataGrid" Grid.Row="1" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="True" HeadersVisibility="Column" Background="#252526" Foreground="#E0E0E0" BorderBrush="#3E3E42" RowBackground="#2D2D30" AlternatingRowBackground="#252526" FontSize="15" Margin="0,0,0,15">
-            <!-- Styl grupowania rozdzielający prace i klasy -->
-            <DataGrid.GroupStyle>
-                <GroupStyle>
-                    <GroupStyle.ContainerStyle>
-                        <Style TargetType="{x:Type GroupItem}">
-                            <Setter Property="Margin" Value="0,0,0,5"/>
-                            <Setter Property="Template">
-                                <Setter.Value>
-                                    <ControlTemplate TargetType="{x:Type GroupItem}">
-                                        <Expander IsExpanded="True" Background="#333337" BorderBrush="#4DB6AC" BorderThickness="0,0,0,1">
-                                            <Expander.Header>
-                                                <StackPanel Orientation="Horizontal" Margin="5,8,0,8">
-                                                    <TextBlock Text="{Binding Name}" FontWeight="Bold" Foreground="#4DB6AC" FontSize="16" VerticalAlignment="Center" Margin="0,0,15,0"/>
-                                                    <Button Content="Zaplanuj / Przypisz uczniów" Padding="15,2" Cursor="Hand" Background="#007ACC" Foreground="White" BorderThickness="0" Click="AssignToRetake_Click"/>
-                                                </StackPanel>
-                                            </Expander.Header>
-                                            <ItemsPresenter />
-                                        </Expander>
-                                    </ControlTemplate>
-                                </Setter.Value>
-                            </Setter>
-                        </Style>
-                    </GroupStyle.ContainerStyle>
-                </GroupStyle>
-            </DataGrid.GroupStyle>
-            
-            <DataGrid.Columns>
-                <DataGridTextColumn Header="Nr" Binding="{Binding JournalNumber}" Width="50">
-                    <DataGridTextColumn.ElementStyle>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="HorizontalAlignment" Value="Center"/>
-                            <Setter Property="VerticalAlignment" Value="Center"/>
-                        </Style>
-                    </DataGridTextColumn.ElementStyle>
-                </DataGridTextColumn>
+        <Grid Grid.Row="1" Margin="0,0,0,15">
+            <!-- STAN PUSTY - GDY BRAK ZGŁOSZEŃ -->
+            <Border x:Name="EmptyStatePanel" Visibility="Collapsed" Background="#252526" BorderBrush="#3E3E42" BorderThickness="1" CornerRadius="8">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20">
+                    <TextBlock Text="🎉" FontSize="42" HorizontalAlignment="Center" Margin="0,0,0,10"/>
+                    <TextBlock Text="Brak oczekujących zgłoszeń!" FontSize="18" FontWeight="Bold" Foreground="#4DB6AC" HorizontalAlignment="Center" Margin="0,0,0,6"/>
+                    <TextBlock Text="Wszyscy chętni uczniowie zostali już przypisani do terminów poprawek." FontSize="14" Foreground="#AAAAAA" HorizontalAlignment="Center"/>
+                </StackPanel>
+            </Border>
 
-                <DataGridTextColumn Header="Imię i nazwisko ucznia" Binding="{Binding StudentName}" Width="180">
-                    <DataGridTextColumn.ElementStyle>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="VerticalAlignment" Value="Center"/>
-                            <Setter Property="FontWeight" Value="SemiBold"/>
-                        </Style>
-                    </DataGridTextColumn.ElementStyle>
-                </DataGridTextColumn>
+            <DataGrid x:Name="RequestsDataGrid" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="True" HeadersVisibility="Column" Background="#252526" Foreground="#E0E0E0" BorderBrush="#3E3E42" RowBackground="#2D2D30" AlternatingRowBackground="#252526" FontSize="15">
+                <!-- Styl grupowania rozdzielający prace i klasy -->
+                <DataGrid.GroupStyle>
+                    <GroupStyle>
+                        <GroupStyle.ContainerStyle>
+                            <Style TargetType="{x:Type GroupItem}">
+                                <Setter Property="Margin" Value="0,0,0,5"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="{x:Type GroupItem}">
+                                            <Expander IsExpanded="True" Background="#333337" BorderBrush="#4DB6AC" BorderThickness="0,0,0,1">
+                                                <Expander.Header>
+                                                    <StackPanel Orientation="Horizontal" Margin="5,8,0,8">
+                                                        <TextBlock Text="{Binding Name}" FontWeight="Bold" Foreground="#4DB6AC" FontSize="16" VerticalAlignment="Center" Margin="0,0,15,0"/>
+                                                        <Button Content="✓ Zaplanuj / Przypisz całą grupę" Padding="15,4" Cursor="Hand" Background="#007ACC" Foreground="White" BorderThickness="0" FontWeight="SemiBold" Click="AssignToRetake_Click"/>
+                                                    </StackPanel>
+                                                </Expander.Header>
+                                                <ItemsPresenter />
+                                            </Expander>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </GroupStyle.ContainerStyle>
+                    </GroupStyle>
+                </DataGrid.GroupStyle>
+                
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Nr" Binding="{Binding JournalNumber}" Width="50">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="HorizontalAlignment" Value="Center"/>
+                                <Setter Property="VerticalAlignment" Value="Center"/>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
 
-                <DataGridTemplateColumn Header="Wybrany termin poprawy" Width="240">
-                    <DataGridTemplateColumn.CellTemplate>
-                        <DataTemplate>
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="5,0">
-                                <TextBlock Text="📅 " VerticalAlignment="Center"/>
-                                <TextBlock Text="{Binding DisplaySlotInfo}" FontWeight="SemiBold" Foreground="#4DB6AC" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="Imię i nazwisko ucznia" Binding="{Binding StudentName}" Width="180">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="VerticalAlignment" Value="Center"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
 
-                <DataGridTemplateColumn Header="Uwagi ucznia" Width="*">
-                    <DataGridTemplateColumn.CellTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding RequestedNote}" FontStyle="Italic" Foreground="#AAAAAA" TextTrimming="CharacterEllipsis" ToolTip="{Binding RequestedNote}" VerticalAlignment="Center" Margin="5,0"/>
-                        </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                </DataGridTemplateColumn>
+                    <DataGridTemplateColumn Header="Wybrany termin poprawy" Width="230">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="5,0">
+                                    <TextBlock Text="📅 " VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding DisplaySlotInfo}" FontWeight="SemiBold" Foreground="#4DB6AC" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
 
-                <DataGridTemplateColumn Width="140">
-                    <DataGridTemplateColumn.CellTemplate>
-                        <DataTemplate>
-                            <Button Content="Usuń zgłoszenie" Margin="2" Click="RemoveRequest_Click" Foreground="#E57373" Cursor="Hand" Background="#1E1E1E" BorderThickness="0" FontWeight="Bold"/>
-                        </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                </DataGridTemplateColumn>
-            </DataGrid.Columns>
-        </DataGrid>
+                    <DataGridTemplateColumn Header="Rekonesans Atlas" Width="155">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Border Background="{Binding ReconBadgeBackground}" BorderBrush="{Binding ReconBadgeBorder}"
+                                        BorderThickness="1" CornerRadius="10" Padding="8,2" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="4,0">
+                                    <TextBlock Text="{Binding ReconStatusDisplay}" Foreground="{Binding ReconBadgeForeground}"
+                                               FontSize="12" FontWeight="{Binding ReconBadgeWeight}" ToolTip="{Binding ReconTooltip}"/>
+                                </Border>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+
+                    <DataGridTemplateColumn Header="Uwagi ucznia" Width="*">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding RequestedNote}" FontStyle="Italic" Foreground="#AAAAAA" TextTrimming="CharacterEllipsis" ToolTip="{Binding RequestedNote}" VerticalAlignment="Center" Margin="5,0"/>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+
+                    <DataGridTemplateColumn Width="210">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,5,0">
+                                    <Button Content="✓ Przypisz" Margin="2,0,6,0" Padding="10,3" Click="AssignSingleRequest_Click" Foreground="White" Cursor="Hand" Background="#007ACC" BorderThickness="0" FontWeight="SemiBold" ToolTip="Przypisz tylko tego ucznia"/>
+                                    <Button Content="Odrzuć" Margin="2,0" Padding="8,3" Click="RemoveRequest_Click" Foreground="#E57373" Cursor="Hand" Background="#1E1E1E" BorderThickness="0" FontWeight="Bold" ToolTip="Odrzuć zgłoszenie tego ucznia"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                </DataGrid.Columns>
+            </DataGrid>
+        </Grid>
 
         <Grid Grid.Row="2">
             <Button Content="☁ Pobierz z chmury" Width="170" Height="30" HorizontalAlignment="Left" Background="#00838F" Foreground="White" BorderThickness="0" Cursor="Hand" Click="RefreshFromCloud_Click"/>

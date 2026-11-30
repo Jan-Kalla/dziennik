@@ -1,0 +1,740 @@
+<Window x:Class="GradebookApp.AtlasManagerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:GradebookApp"
+        Title="MatApp — Panel Nauczyciela"
+        Width="1220" Height="780" MinWidth="980" MinHeight="640"
+        WindowStartupLocation="CenterOwner"
+        Background="#1E1E1E" Foreground="#E0E0E0">
+
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- GÓRNY PASEK NAWIGACJI MATAPP -->
+        <Border Grid.Row="0" Background="#252526" BorderBrush="#3E3E42" BorderThickness="1" CornerRadius="6" Padding="12,8" Margin="0,0,0,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="📱 MatApp" FontSize="18" FontWeight="Bold" Foreground="#00B0FF" VerticalAlignment="Center" Margin="0,0,20,0"/>
+                    <Button x:Name="CodesSectionBtn" Content="🔑 Kody aktywacyjne" Height="32" Padding="16,0" Margin="0,0,8,0"
+                            Background="#007ACC" Foreground="White" BorderThickness="0" FontWeight="Bold" FontSize="14"
+                            Click="CodesSectionBtn_Click" Cursor="Hand" Focusable="False"/>
+                    <Button x:Name="AtlasSectionBtn" Content="🗺 Atlas / Kartografia Wiedzy" Height="32" Padding="16,0"
+                            Background="#2D2D30" Foreground="#AAAAAA" BorderThickness="0" FontWeight="Normal" FontSize="14"
+                            Click="AtlasSectionBtn_Click" Cursor="Hand" Focusable="False"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- SEKCJA 1: KODY AKTYWACYJNE MATAPP -->
+        <local:StudentActivationCodesControl x:Name="ActivationCodesView" Grid.Row="1" Visibility="Visible" CloseRequested="ActivationCodesView_CloseRequested"/>
+
+        <!-- SEKCJA 2: ATLAS / KARTOGRAFIA WIEDZY -->
+        <Grid x:Name="AtlasSectionView" Grid.Row="1" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+        <!-- GÓRNY PASEK NARZĘDZI ATLASU -->
+        <Border Grid.Row="0" Background="#252526" BorderBrush="#3E3E42" BorderThickness="1" CornerRadius="6" Padding="12,8" Margin="0,0,0,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="🗺 Atlas Wiedzy" FontSize="17" FontWeight="Bold" Foreground="#4DB6AC" VerticalAlignment="Center" Margin="0,0,18,0"/>
+                    <TextBlock Text="Zakres klasy:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="#BDBDBD"/>
+                    <ComboBox x:Name="ClassFilterComboBox" Width="190" Height="28" DisplayMemberPath="DisplayName" SelectionChanged="ClassFilterComboBox_SelectionChanged"/>
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="📥 Importuj z Rozkładu" Height="30" Padding="12,0" Margin="0,0,8,0"
+                            Background="#2D2D30" Foreground="#FFB74D" BorderBrush="#555" Click="ImportCurriculum_Click" Cursor="Hand"
+                            ToolTip="Idempotentnie importuje Działy, Rozdziały, Tematy i PDF-y z okna Rozkładu Materiału"/>
+                    <Button Content="❄ Sprawdź zamrożenia" Height="30" Padding="12,0" Margin="0,0,8,0"
+                            Background="#2D2D30" Foreground="#80DEEA" BorderBrush="#555" Click="CheckFreezes_Click" Cursor="Hand"
+                            ToolTip="Automatycznie zamraża działy po dacie FreezeAtDate lub dacie sprawdzianu działowego"/>
+                    <Button x:Name="SyncAtlasBtn" Content="☁ Synchronizuj Atlas" Height="30" Padding="14,0"
+                            Background="#00695C" Foreground="White" FontWeight="Bold" BorderThickness="0" Click="SyncAtlas_Click" Cursor="Hand"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ZAKŁADKI PANELU NAUCZYCIELA -->
+        <TabControl x:Name="AtlasTabs" Grid.Row="1" Background="#1E1E1E" BorderBrush="#3E3E42" FontSize="14">
+
+            <!-- ========================================================= -->
+            <!-- ZAKŁADKA 1: HIERARCHIA (REGION -> STREFA -> POSTERUNEK) + KOMPETENCJE -->
+            <!-- ========================================================= -->
+            <TabItem Header="🗺 Hierarchia i Kompetencje">
+                <Grid Margin="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="360"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- LEWY PANEL: DRZEWO ATLASU -->
+                    <Border Grid.Column="0" Background="#252526" BorderBrush="#3E3E42" BorderThickness="1" CornerRadius="6" Padding="10">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Text="Dział (Region) → Rozdział (Strefa) → Temat" FontWeight="Bold" Foreground="#4DB6AC" Margin="0,0,0,8"/>
+
+                            <TreeView x:Name="AtlasTreeView" Grid.Row="1" Background="#1E1E1E" BorderBrush="#3E3E42" Foreground="#E0E0E0"
+                                      SelectedItemChanged="AtlasTreeView_SelectedItemChanged">
+                                <TreeView.ItemContainerStyle>
+                                    <Style TargetType="TreeViewItem">
+                                        <Setter Property="IsExpanded" Value="True"/>
+                                        <Setter Property="Foreground" Value="#E0E0E0"/>
+                                        <Setter Property="Padding" Value="4,3"/>
+                                    </Style>
+                                </TreeView.ItemContainerStyle>
+                                <TreeView.ItemTemplate>
+                                    <HierarchicalDataTemplate ItemsSource="{Binding Children}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding Icon}" Margin="0,0,6,0"/>
+                                            <TextBlock Text="{Binding DisplayLabel}" Foreground="{Binding LabelBrush}" FontWeight="{Binding LabelWeight}"/>
+                                        </StackPanel>
+                                    </HierarchicalDataTemplate>
+                                </TreeView.ItemTemplate>
+                            </TreeView>
+
+                            <WrapPanel Grid.Row="2" Margin="0,10,0,0">
+                                <Button Content="+ Dział" Height="28" Padding="10,0" Margin="0,0,6,6" Click="AddRegion_Click" Cursor="Hand"/>
+                                <Button Content="+ Rozdział" Height="28" Padding="10,0" Margin="0,0,6,6" Click="AddChapter_Click" Cursor="Hand"/>
+                                <Button Content="+ Temat" Height="28" Padding="10,0" Margin="0,0,6,6" Click="AddTopic_Click" Cursor="Hand"/>
+                                <Button Content="Usuń" Height="28" Padding="10,0" Margin="0,0,0,6" Background="#5A2323" Foreground="White" BorderThickness="0" Click="DeleteSelectedNode_Click" Cursor="Hand"/>
+                            </WrapPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- PRAWY PANEL: EDYTOR WĘZŁA + KOMPETENCJE -->
+                    <Border Grid.Column="2" Background="#252526" BorderBrush="#3E3E42" BorderThickness="1" CornerRadius="6" Padding="14">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel>
+                                <TextBlock x:Name="NodePlaceholderText" Text="Wybierz Dział, Rozdział lub Temat z drzewa po lewej stronie, aby edytować szczegóły i kompetencje."
+                                           Foreground="#9E9E9E" FontStyle="Italic" Margin="0,10"/>
+
+                                <!-- EDYTOR DZIAŁU (UnitRegion) -->
+                                <StackPanel x:Name="RegionEditorPanel" Visibility="Collapsed">
+                                    <TextBlock Text="Edycja Działu (UnitRegion)" FontSize="16" FontWeight="Bold" Foreground="#4DB6AC" Margin="0,0,0,12"/>
+
+                                    <TextBlock Text="Nazwa działu:" Margin="0,0,0,4"/>
+                                    <TextBox x:Name="RegionNameBox" Height="28" Margin="0,0,0,10" VerticalContentAlignment="Center"/>
+
+                                    <TextBlock Text="Opis:" Margin="0,0,0,4"/>
+                                    <TextBox x:Name="RegionDescBox" Height="56" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,0,0,10"/>
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="12"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Sprawdzian działowy (WrittenWork / DateWritten):" Margin="0,0,0,4" Foreground="#FFB74D"/>
+                                            <ComboBox x:Name="RegionSummaryWorkCombo" Height="28" DisplayMemberPath="DisplayName"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Data automatycznego zamrożenia (FreezeAtDate):" Margin="0,0,0,4" Foreground="#80DEEA"/>
+                                            <DatePicker x:Name="RegionFreezeDatePicker" Height="28"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <CheckBox x:Name="RegionIsFrozenCheck" Content="Dział zamrożony (IsFrozen — blokuje zmianę stanów kompetencji w tym dziale)"
+                                              Foreground="#80DEEA" FontWeight="SemiBold" Margin="0,4,0,8"/>
+
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                                        <CheckBox x:Name="RegionEnforceLinearOrderCheck"
+                                                  Content="Wymuszona kolejność na mapie (domyślnie wyłączona)"
+                                                  Foreground="#FFB74D" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,14,0"
+                                                  ToolTip="Gdy wyłączone (domyślnie), uczeń może swobodnie kliknąć każdy udostępniony temat na mapie."/>
+                                        <Button Content="👤 Wyjątki uczniów..." Height="24" Padding="10,0" FontSize="12"
+                                                Background="#2D2D30" Foreground="#BDBDBD" BorderBrush="#555" Click="ManageLinearOverrides_Click" Cursor="Hand"
+                                                ToolTip="Pozwala zwolnić wybranych uczniów z wymuszonej kolejności liniowej"/>
+                                    </StackPanel>
+
+                                    <Button Content="💾 Zapisz dział" Width="150" Height="32" HorizontalAlignment="Left"
+                                            Background="#00695C" Foreground="White" FontWeight="Bold" BorderThickness="0" Click="SaveRegion_Click" Cursor="Hand"/>
+
+                                    <!-- ETAP 3: EKSPEDYCJA KLASOWA (CO-OP / WSPÓLNA MGŁA) -->
+                                    <Separator Background="#3E3E42" Margin="0,16,0,14"/>
+                                    <Border Background="#1E1E1E" BorderBrush="#2E5E63" BorderThickness="1" CornerRadius="6" Padding="12">
+                                        <StackPanel>
+                                            <Grid Margin="0,0,0,10">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="🌫 Ekspedycja klasowa (Co-op)" FontSize="14" FontWeight="Bold" Foreground="#80DEEA" VerticalAlignment="Center"/>
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock Text="Klasa:" FontSize="12" Foreground="#BDBDBD" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                                    <ComboBox x:Name="RegionExpeditionClassCombo" Width="130" Height="24" DisplayMemberPath="Name"
+                                                              SelectionChanged="RegionExpeditionClassCombo_SelectionChanged"/>
+                                                </StackPanel>
+                                            </Grid>
+
+                                            <CheckBox x:Name="RegionExpeditionEnabledCheck"
+                                                      Content="Włącz wspólną ekspedycję klasy (Wspólna Mgła — 100% anonimowy postęp zbiorczy)"
+                                                      Foreground="#80CBC4" FontWeight="SemiBold" Margin="0,0,0,10"/>
+
+                                            <Grid Margin="0,0,0,10">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="150"/>
+                                                    <ColumnDefinition Width="12"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0">
+                                                    <TextBlock Text="Cel odsłonięcia (%):" FontSize="12" Foreground="#BDBDBD" Margin="0,0,0,3"/>
+                                                    <TextBox x:Name="RegionExpeditionTargetBox" Height="26" VerticalContentAlignment="Center" Text="80"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2">
+                                                    <TextBlock Text="Nazwa odznaki w aplikacji (wyłącznie w MatApp):" FontSize="12" Foreground="#BDBDBD" Margin="0,0,0,3"/>
+                                                    <TextBox x:Name="RegionExpeditionBadgeBox" Height="26" VerticalContentAlignment="Center"
+                                                             ToolTip="Odznaka wyświetlana w MatApp po osiągnięciu celu ekspedycji — bez realnych ocen ani bonusów szkolnych."/>
+                                                </StackPanel>
+                                            </Grid>
+
+                                            <!-- PODGLĄD ZBIORCZEGO POSTĘPU KLASY -->
+                                            <Border Background="#252526" BorderBrush="#3E3E42" BorderThickness="1" CornerRadius="4" Padding="10,8" Margin="0,0,0,10">
+                                                <StackPanel>
+                                                    <TextBlock x:Name="RegionExpeditionPreviewText"
+                                                               Text="Wybierz klasę, aby zobaczyć bieżący zbiorczy postęp klasy."
+                                                               FontSize="12" Foreground="#E0E0E0" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                                                    <ProgressBar x:Name="RegionExpeditionPreviewBar" Height="8" Minimum="0" Maximum="100" Value="0"
+                                                                 Foreground="#26C6DA" Background="#161618" BorderBrush="#3E3E42"/>
+                                                </StackPanel>
+                                            </Border>
+
+                                            <StackPanel Orientation="Horizontal">
+                                                <Button Content="💾 Zapisz ekspedycję" Height="28" Padding="14,0"
+                                                        Background="#00695C" Foreground="White" FontWeight="Bold" BorderThickness="0"
+                                                        Click="SaveRegionExpedition_Click" Cursor="Hand"/>
+                                                <TextBlock Text="Po zapisaniu kliknij „☁ Synchronizuj Atlas”, aby opublikować ekspedycję w MatApp."
+                                                           FontSize="11" Foreground="#9E9E9E" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+
+                                <!-- EDYTOR ROZDZIAŁU (ChapterZone) -->
+                                <StackPanel x:Name="ChapterEditorPanel" Visibility="Collapsed">
+                                    <TextBlock Text="Edycja Rozdziału (ChapterZone)" FontSize="16" FontWeight="Bold" Foreground="#FFB74D" Margin="0,0,0,12"/>
+                                    <TextBlock Text="Nazwa rozdziału:" Margin="0,0,0,4"/>
+                                    <TextBox x:Name="ChapterNameBox" Height="28" Margin="0,0,0,10" VerticalContentAlignment="Center"/>
+                                    <TextBlock Text="Opis:" Margin="0,0,0,4"/>
+                                    <TextBox x:Name="ChapterDescBox" Height="56" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,0,0,10"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                        <CheckBox x:Name="ChapterEnforceLinearOrderCheck"
+                                                  Content="Wymuszona kolejność na mapie w tym rozdziale (domyślnie wyłączona)"
+                                                  Foreground="#FFB74D" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                                        <Button Content="👤 Wyjątki uczniów..." Height="24" Padding="10,0" FontSize="12"
+                                                Background="#2D2D30" Foreground="#BDBDBD" BorderBrush="#555" Click="ManageLinearOverrides_Click" Cursor="Hand"/>
+                                    </StackPanel>
+                                    <Button Content="💾 Zapisz rozdział" Width="150" Height="32" HorizontalAlignment="Left"
+                                            Background="#00695C" Foreground="White" FontWeight="Bold" BorderThickness="0" Click="SaveChapter_Click" Cursor="Hand"/>
+                                </StackPanel>
+
+                                <!-- EDYTOR TEMATU (TopicOutpost) + LISTA KOMPETENCJI -->
+                                <StackPanel x:Name="TopicEditorPanel" Visibility="Collapsed">
+                                    <TextBlock Text="Edycja Tematu (TopicOutpost)" FontSize="16" FontWeight="Bold" Foreground="#80CBC4" Margin="0,0,0,10"/>
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="12"/>
+                                            <ColumnDefinition Width="140"/>
+                                            <ColumnDefinition Width="12"/>
+                                            <ColumnDefinition Width="120"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Nazwa tematu:" Margin="0,0,0,4"/>
+                                            <TextBox x:Name="TopicNameBox" Height="28" VerticalContentAlignment="Center"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Czas (min):" Margin="0,0,0,4"/>
+                                            <TextBox x:Name="TopicMinutesBox" Height="28" VerticalContentAlignment="Center"/>
+                                        </StackPanel>
+                                        <Button Grid.Column="4" Content="💾 Zapisz" Height="28" VerticalAlignment="Bottom"
+                                                Background="#00695C" Foreground="White" FontWeight="Bold" BorderThickness="0" Click="SaveTopic_Click" Cursor="Hand"/>
+                                    </Grid>
+
+                                    <Separator Background="#3E3E42" Margin="0,8,0,12"/>
+                                    <TextBlock Text="🏷 Kompetencje przypisane do tego tematu (wspólny klucz Atlasu i sprawdzianów)" FontSize="14" FontWeight="Bold" Foreground="#4DB6AC" Margin="0,0,0,8"/>
+
+                                    <DataGrid x:Name="TopicCompetenciesGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                                              Height="180" Margin="0,0,0,12" FontSize="13" SelectionChanged="TopicCompetenciesGrid_SelectionChanged">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Kod" Binding="{Binding Code}" Width="110"/>
+                                            <DataGridTextColumn Header="Nazwa kompetencji" Binding="{Binding Name}" Width="*"/>
+                                            <DataGridTextColumn Header="Poziom" Binding="{Binding DifficultyLevel}" Width="85"/>
+                                            <DataGridCheckBoxColumn Header="Na sprawdzian" Binding="{Binding IsExamPriority}" Width="105"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+
+                                    <!-- FORMULARZ KOMPETENCJI -->
+                                    <Border Background="#1E1E1E" BorderBrush="#3E3E42" BorderThickness="1" CornerRadius="5" Padding="10">
+                                        <StackPanel>
+                                            <TextBlock Text="Dodaj / edytuj kompetencję" FontWeight="Bold" Foreground="#FFB74D" Margin="0,0,0,8"/>
+                                            <Grid Margin="0,0,0,8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="130"/>
+                                                    <ColumnDefinition Width="10"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="10"/>
+                                                    <ColumnDefinition Width="110"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0">
+                                                    <TextBlock Text="Kod (np. FK-01-L1):" FontSize="12" Margin="0,0,0,3"/>
+                                                    <TextBox x:Name="CompCodeBox" Height="26" VerticalContentAlignment="Center"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2">
+                                                    <TextBlock Text="Nazwa umiejętności:" FontSize="12" Margin="0,0,0,3"/>
+                                                    <TextBox x:Name="CompNameBox" Height="26" VerticalContentAlignment="Center"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="4">
+                                                    <TextBlock Text="Poziom (I-III):" FontSize="12" Margin="0,0,0,3"/>
+                                                    <ComboBox x:Name="CompLevelCombo" Height="26">
+                                                        <ComboBoxItem Content="Poziom I" Tag="1" IsSelected="True"/>
+                                                        <ComboBoxItem Content="Poziom II" Tag="2"/>
+                                                        <ComboBoxItem Content="Poziom III" Tag="3"/>
+                                                    </ComboBox>
+                                                </StackPanel>
+                                            </Grid>
+
+                                            <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                                <CheckBox x:Name="CompExamPriorityCheck" Content="Priorytet na sprawdzianie" VerticalAlignment="Center" Margin="0,0,18,0" Foreground="#FFB74D"/>
+                                                <Button Content="💾 Zapisz kompetencję" Height="28" Padding="12,0" Margin="0,0,8,0"
+                                                        Background="#00695C" Foreground="White" BorderThickness="0" Click="SaveCompetency_Click" Cursor="Hand"/>
+                                                <Button Content="Wyczyść (Nowa)" Height="28" Padding="10,0" Margin="0,0,8,0" Click="ClearCompetencyForm_Click" Cursor="Hand"/>
+                                                <Button Content="Usuń" Height="28" Padding="10,0" Background="#5A2323" Foreground="White" BorderThickness="0" Click="DeleteCompetency_Click" Cursor="Hand"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Border>
+                </Grid>
+            </TabItem>
+
+            <!-- ========================================================= -->
+            <!-- ZAKŁADKA 2: MISJE (TYP A / B / C), ZADANIA + LATARNIA I PDF -->
+            <!-- ========================================================= -->
+            <TabItem Header="🎯 Misje (A/B/C) i PDF">
+                <Grid Margin="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="340"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- LEWY PANEL: LISTA MISJI I MATERIAŁÓW PDF -->
+                    <Grid Grid.Column="0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="10"/>
+                            <RowDefinition Height="210"/>
+                        </Grid.RowDefinitions>
+
+                        <Border Grid.Row="0" Background="#252526" BorderBrush="#3E3E42" BorderThickness="1" CornerRadius="6" Padding="10">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <TextBlock Text="Misje w Atlasie" FontWeight="Bold" Foreground="#4DB6AC" Margin="0,0,0,8"/>
+                                <ListBox x:Name="MissionsListBox" Grid.Row="1" Background="#1E1E1E" BorderBrush="#3E3E42" Foreground="#E0E0E0"
+                                         DisplayMemberPath="DisplayLabel" SelectionChanged="MissionsListBox_SelectionChanged"/>
+                                <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,8,0,0">
+                                    <Button Content="+ Nowa misja" Height="28" Padding="10,0" Margin="0,0,8,0" Click="NewMission_Click" Cursor="Hand"/>
+                                    <Button Content="Usuń misję" Height="28" Padding="10,0" Background="#5A2323" Foreground="White" BorderThickness="0" Click="DeleteMission_Click" Cursor="Hand"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <Border Grid.Row="2" Background="#252526" BorderBrush="#3E3E42" BorderThickness="1" CornerRadius="6" Padding="10">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <TextBlock Text="📄 Materiały PDF" FontWeight="Bold" Foreground="#FFB74D" Margin="0,0,0,6"/>
+                                <ListBox x:Name="PdfMaterialsListBox" Grid.Row="1" Background="#1E1E1E" BorderBrush="#3E3E42" Foreground="#E0E0E0" DisplayMemberPath="Title"/>
+                                <WrapPanel Grid.Row="2" Margin="0,8,0,0">
+                                    <Button Content="+ Dodaj PDF..." Height="26" Padding="8,0" Margin="0,0,6,4" Click="AddPdfMaterial_Click" Cursor="Hand"/>
+                                    <Button Content="📍 Heatmapa Marginesu" Height="26" Padding="8,0" Margin="0,0,6,4"
+                                            Background="#2D2D30" Foreground="#80DEEA" BorderBrush="#555" Click="ShowMarginHeatmap_Click" Cursor="Hand"
+                                            ToolTip="Anonimowy rozkład pinezek niezrozumienia klasy na stronach wybranego PDF-a"/>
+                                    <Button Content="Usuń" Height="26" Padding="8,0" Margin="0,0,0,4" Background="#5A2323" Foreground="White" BorderThickness="0" Click="DeletePdfMaterial_Click" Cursor="Hand"/>
+                                </WrapPanel>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <!-- PRAWY PANEL: EDYTOR MISJI I ZADAŃ Z LATARNIĄ -->
+                    <Border Grid.Column="2" Background="#252526" BorderBrush="#3E3E42" BorderThickness="1" CornerRadius="6" Padding="12">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel>
+                                <TextBlock Text="Szczegóły Misji" FontSize="15" FontWeight="Bold" Foreground="#4DB6AC" Margin="0,0,0,8"/>
+
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="210"/>
+                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="105"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Tytuł misji:" FontSize="12" Margin="0,0,0,3"/>
+                                        <TextBox x:Name="MissionTitleBox" Height="26" VerticalContentAlignment="Center"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Typ misji:" FontSize="12" Margin="0,0,0,3"/>
+                                        <ComboBox x:Name="MissionTypeCombo" Height="26">
+                                            <ComboBoxItem Content="Typ A — Materiał PDF" Tag="1"/>
+                                            <ComboBoxItem Content="Typ B — Zeszyt + Checkpointy" Tag="2"/>
+                                            <ComboBoxItem Content="Typ C — Interaktywna" Tag="3" IsSelected="True"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="4">
+                                        <TextBlock Text="Poziom:" FontSize="12" Margin="0,0,0,3"/>
+                                        <ComboBox x:Name="MissionLevelCombo" Height="26">
+                                            <ComboBoxItem Content="Poziom I" Tag="1" IsSelected="True"/>
+                                            <ComboBoxItem Content="Poziom II" Tag="2"/>
+                                            <ComboBoxItem Content="Poziom III" Tag="3"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="200"/>
+                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="65"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="65"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Kompetencja (wspólny klucz):" FontSize="12" Margin="0,0,0,3"/>
+                                        <ComboBox x:Name="MissionCompetencyCombo" Height="26" DisplayMemberPath="DisplayLabel"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Materiał PDF (opcjonalny):" FontSize="12" Margin="0,0,0,3"/>
+                                        <ComboBox x:Name="MissionPdfCombo" Height="26" DisplayMemberPath="Title"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="4">
+                                        <TextBlock Text="Str. od:" FontSize="12" Margin="0,0,0,3"/>
+                                        <TextBox x:Name="MissionPageFromBox" Height="26" VerticalContentAlignment="Center"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="6">
+                                        <TextBlock Text="Str. do:" FontSize="12" Margin="0,0,0,3"/>
+                                        <TextBox x:Name="MissionPageToBox" Height="26" VerticalContentAlignment="Center"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,4,0,10">
+                                    <CheckBox x:Name="MissionIsOnExamCheck" Content="⭐ Będzie na sprawdzianie" Foreground="#FFB74D" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,18,0"/>
+                                    <CheckBox x:Name="MissionIsPublishedCheck" Content="🌐 Opublikowana dla uczniów (RLS)" Foreground="#80CBC4" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,18,0"/>
+                                    <Button Content="💾 Zapisz misję" Height="28" Padding="14,0" Background="#00695C" Foreground="White" FontWeight="Bold" BorderThickness="0" Click="SaveMission_Click" Cursor="Hand"/>
+                                </StackPanel>
+
+                                <Separator Background="#3E3E42" Margin="0,4,0,10"/>
+
+                                <!-- ZADANIA W MISJI + LATARNIA -->
+                                <TextBlock Text="Zadania w wybranej misji + 3-poziomowa Latarnia" FontSize="14" FontWeight="Bold" Foreground="#FFB74D" Margin="0,0,0,6"/>
+
+                                <DataGrid x:Name="MissionTasksGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                                          Height="125" Margin="0,0,0,10" FontSize="12.5" SelectionChanged="MissionTasksGrid_SelectionChanged">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="#" Binding="{Binding OrderIndex}" Width="35"/>
+                                        <DataGridTextColumn Header="Format" Binding="{Binding TaskFormat}" Width="185"/>
+                                        <DataGridTextColumn Header="Nr z PDF" Binding="{Binding PdfTaskReference}" Width="85"/>
+                                        <DataGridTextColumn Header="Treść (Prompt)" Binding="{Binding Prompt}" Width="*"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+
+                                <Border Background="#1E1E1E" BorderBrush="#3E3E42" BorderThickness="1" CornerRadius="5" Padding="10">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="220"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="110"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="130"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="85"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="Format zadania:" FontSize="11.5" Margin="0,0,0,2"/>
+                                                <ComboBox x:Name="TaskFormatCombo" Height="26">
+                                                    <ComboBoxItem Content="1. Typ A — Zrozumienie PDF" Tag="1"/>
+                                                    <ComboBoxItem Content="2. Typ B — Checkpointy zeszyt" Tag="2"/>
+                                                    <ComboBoxItem Content="3. Typ C1 — NumericCheckpoint" Tag="3" IsSelected="True"/>
+                                                    <ComboBoxItem Content="4. Typ C2 — Kroki / Błąd" Tag="4"/>
+                                                    <ComboBoxItem Content="5. Typ C3 — ABCD + ErrorTag" Tag="5"/>
+                                                </ComboBox>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="Nr zad. PDF (Typ B):" FontSize="11.5" Margin="0,0,0,2"/>
+                                                <TextBox x:Name="TaskPdfRefBox" Height="26" VerticalContentAlignment="Center"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="4">
+                                                <TextBlock Text="Odpowiedź wzorc.:" FontSize="11.5" Margin="0,0,0,2"/>
+                                                <TextBox x:Name="TaskExpectedAnswerBox" Height="26" VerticalContentAlignment="Center"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="6">
+                                                <TextBlock Text="Tolerancja:" FontSize="11.5" Margin="0,0,0,2"/>
+                                                <TextBox x:Name="TaskToleranceBox" Height="26" VerticalContentAlignment="Center" Text="0.01"/>
+                                            </StackPanel>
+                                            <Button Grid.Column="7" Content="✨ Szablon JSON" Height="26" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                                    Padding="8,0" Click="InsertPayloadTemplate_Click" Cursor="Hand"/>
+                                        </Grid>
+
+                                        <TextBlock Text="Treść pytania / polecenia:" FontSize="11.5" Margin="0,0,0,2"/>
+                                        <TextBox x:Name="TaskPromptBox" Height="42" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,0,0,6"/>
+
+                                        <TextBlock Text="PayloadJson (checkpointy / kroki / opcje ABCD z errorTag):" FontSize="11.5" Margin="0,0,0,2"/>
+                                        <TextBox x:Name="TaskPayloadJsonBox" Height="64" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,0,0,6"/>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="8"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="8"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="🔦 Latarnia 1 (Kierunek):" FontSize="11.5" Foreground="#80DEEA" Margin="0,0,0,2"/>
+                                                <TextBox x:Name="TaskHint1Box" Height="42" TextWrapping="Wrap" AcceptsReturn="True"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="🔦 Latarnia 2 (Wzór / krok):" FontSize="11.5" Foreground="#FFB74D" Margin="0,0,0,2"/>
+                                                <TextBox x:Name="TaskHint2Box" Height="42" TextWrapping="Wrap" AcceptsReturn="True"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="4">
+                                                <TextBlock Text="🔦 Latarnia 3 (Przykład):" FontSize="11.5" Foreground="#CE93D8" Margin="0,0,0,2"/>
+                                                <TextBox x:Name="TaskHint3Box" Height="42" TextWrapping="Wrap" AcceptsReturn="True"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <!-- OPCJONALNA MIKRO-WERYFIKACJA („CO JEŚLI?”) -->
+                                        <Expander x:Name="MicroCheckExpander" Header="⚡ Mikro-weryfikacja „Co jeśli?” (opcjonalna, 15s kontrola zrozumienia)"
+                                                  Foreground="#80DEEA" FontSize="12" Margin="0,0,0,8" IsExpanded="False">
+                                            <Border Background="#252526" BorderBrush="#3E3E42" BorderThickness="1" CornerRadius="4" Padding="8" Margin="0,4,0,0">
+                                                <StackPanel>
+                                                    <Grid Margin="0,0,0,6">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="10"/>
+                                                            <ColumnDefinition Width="180"/>
+                                                            <ColumnDefinition Width="10"/>
+                                                            <ColumnDefinition Width="75"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel Grid.Column="0">
+                                                            <TextBlock Text="Pytanie kontrolne „Co jeśli?” (zostaw puste, aby wyłączyć):" FontSize="11" Foreground="#BDBDBD" Margin="0,0,0,2"/>
+                                                            <TextBox x:Name="MicroCheckQuestionBox" Height="26" VerticalContentAlignment="Center"/>
+                                                        </StackPanel>
+                                                        <StackPanel Grid.Column="2">
+                                                            <TextBlock Text="Typ pytania:" FontSize="11" Foreground="#BDBDBD" Margin="0,0,0,2"/>
+                                                            <ComboBox x:Name="MicroCheckKindCombo" Height="26">
+                                                                <ComboBoxItem Content="Co jeśli?" Tag="what_if" IsSelected="True"/>
+                                                                <ComboBoxItem Content="Poprawne przejście" Tag="spot_valid_step"/>
+                                                            </ComboBox>
+                                                        </StackPanel>
+                                                        <StackPanel Grid.Column="4">
+                                                            <TextBlock Text="Czas (s):" FontSize="11" Foreground="#BDBDBD" Margin="0,0,0,2"/>
+                                                            <TextBox x:Name="MicroCheckTimeBox" Height="26" VerticalContentAlignment="Center" Text="15"/>
+                                                        </StackPanel>
+                                                    </Grid>
+
+                                                    <Grid Margin="0,0,0,4">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="8"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="8"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <RadioButton x:Name="MicroCheckCorrectA" GroupName="MicroCheckCorrect" Content="A:" IsChecked="True" VerticalAlignment="Center" Foreground="#80CBC4" Margin="0,0,4,0"/>
+                                                        <TextBox x:Name="MicroCheckOptABox" Grid.Column="1" Height="24" VerticalContentAlignment="Center" FontSize="11.5"/>
+
+                                                        <RadioButton x:Name="MicroCheckCorrectB" Grid.Column="3" GroupName="MicroCheckCorrect" Content="B:" VerticalAlignment="Center" Foreground="#80CBC4" Margin="0,0,4,0"/>
+                                                        <TextBox x:Name="MicroCheckOptBBox" Grid.Column="4" Height="24" VerticalContentAlignment="Center" FontSize="11.5"/>
+
+                                                        <RadioButton x:Name="MicroCheckCorrectC" Grid.Column="6" GroupName="MicroCheckCorrect" Content="C:" VerticalAlignment="Center" Foreground="#80CBC4" Margin="0,0,4,0"/>
+                                                        <TextBox x:Name="MicroCheckOptCBox" Grid.Column="7" Height="24" VerticalContentAlignment="Center" FontSize="11.5"/>
+                                                    </Grid>
+
+                                                    <TextBlock Text="Zaznacz kropką poprawną opcję (A/B/C). Pomyłka ucznia nigdy nie obniża medali." FontSize="10.5" Foreground="#9E9E9E"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </Expander>
+
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Content="💾 Zapisz zadanie" Height="28" Padding="12,0" Margin="0,0,8,0"
+                                                    Background="#00695C" Foreground="White" BorderThickness="0" Click="SaveMissionTask_Click" Cursor="Hand"/>
+                                            <Button Content="Nowe zadanie" Height="28" Padding="10,0" Margin="0,0,8,0" Click="ClearMissionTaskForm_Click" Cursor="Hand"/>
+                                            <Button Content="Usuń zadanie" Height="28" Padding="10,0" Background="#5A2323" Foreground="White" BorderThickness="0" Click="DeleteMissionTask_Click" Cursor="Hand"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Border>
+                </Grid>
+            </TabItem>
+
+            <!-- ========================================================= -->
+            <!-- ZAKŁADKA 3: POLITYKA RODO KLASY I PODGLĄD POSTĘPU (Z CHMURY) -->
+            <!-- ========================================================= -->
+            <TabItem Header="🛡️ RODO i Postęp Klas">
+                <Grid Margin="10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0" Background="#252526" BorderBrush="#3E3E42" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,12">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Klasa:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <ComboBox x:Name="RodoClassCombo" Width="130" Height="28" DisplayMemberPath="Name" Margin="0,0,18,0" SelectionChanged="RodoClassCombo_SelectionChanged"/>
+
+                            <CheckBox x:Name="RodoRankingEnabledCheck" Content="Ranking włączony" VerticalAlignment="Center" Margin="0,0,18,0" Foreground="#80CBC4"/>
+
+                            <TextBlock Text="Maks. dozwolony wariant RODO:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <ComboBox x:Name="RodoPrivacyModeCombo" Width="250" Height="28" Margin="0,0,14,0">
+                                <ComboBoxItem Content="0 — Tylko prywatny (bez tablicy)" Tag="0"/>
+                                <ComboBoxItem Content="1 — Anonimowe kryptonimy (serwerowe)" Tag="1" IsSelected="True"/>
+                                <ComboBoxItem Content="2 — Jawny ranking (wymaga zgody ucznia)" Tag="2"/>
+                            </ComboBox>
+
+                            <Button Content="💾 Zapisz politykę RODO" Height="28" Padding="14,0" Background="#00695C" Foreground="White" FontWeight="Bold" BorderThickness="0" Click="SaveClassRodo_Click" Cursor="Hand"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Row="1" Background="#252526" BorderBrush="#3E3E42" BorderThickness="1" CornerRadius="6" Padding="12">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="175"/>
+                            </Grid.RowDefinitions>
+                            <Grid Grid.Row="0" Margin="0,0,0,8">
+                                <TextBlock Text="Zsynchronizowane postępy uczniów (MatApp / Supabase) • Rekonesans, Arena Bossa i sygnały analityczne"
+                                           FontWeight="Bold" Foreground="#4DB6AC" VerticalAlignment="Center"/>
+                                <Button Content="🔍 Raport wybranego ucznia" Height="26" Padding="10,0" HorizontalAlignment="Right"
+                                        Background="#2D2D30" Foreground="#80DEEA" BorderBrush="#555" FontSize="12"
+                                        Click="ShowStudentAnalyticsReport_Click" Cursor="Hand"
+                                        ToolTip="Pokaż szczegóły flag analitycznych, sesji Areny Bossa i statusu Rekonesansu (lub kliknij dwukrotnie wiersz)"/>
+                            </Grid>
+                            <DataGrid x:Name="ClassProgressGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" FontSize="13"
+                                      HorizontalScrollBarVisibility="Auto"
+                                      MouseDoubleClick="ClassProgressGrid_MouseDoubleClick">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Nr" Binding="{Binding JournalNumber}" Width="Auto" MinWidth="40"/>
+                                    <DataGridTextColumn Header="Uczeń" Binding="{Binding StudentName}" Width="Auto" MinWidth="150"/>
+                                    <DataGridTextColumn Header="Tydzień" Binding="{Binding WeekStartDisplay}" Width="Auto" MinWidth="86"/>
+                                    <DataGridTextColumn Header="Pkt" Binding="{Binding WeeklyPointsDisplay}" Width="Auto" MinWidth="48"/>
+                                    <DataGridTextColumn Header="Misje" Binding="{Binding MissionsCompletedCount}" Width="Auto" MinWidth="54"/>
+                                    <DataGridTextColumn Header="Opan." Binding="{Binding CompetenciesMasteredCount}" Width="Auto" MinWidth="62"/>
+                                    <DataGridTextColumn Header="Samodz." Binding="{Binding IndependenceDisplay}" Width="Auto" MinWidth="76"/>
+                                    <DataGridTextColumn Header="Medale" Binding="{Binding MedalsDisplay}" Width="Auto" MinWidth="74"/>
+                                    <DataGridTemplateColumn Header="Arena Bossa" Width="Auto" MinWidth="122">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Grid Background="Transparent" ToolTip="{Binding LatestArenaTooltip}">
+                                                    <TextBlock Text="{Binding LatestArenaDisplay}" Foreground="{Binding LatestArenaForeground}"
+                                                               FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="4,0"
+                                                               TextTrimming="CharacterEllipsis"/>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTemplateColumn Header="Rekonesans" Width="Auto" MinWidth="138">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Border Background="{Binding ReconBadgeBackground}" BorderBrush="{Binding ReconBadgeBorder}"
+                                                        BorderThickness="1" CornerRadius="10" Padding="7,2" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="2,0"
+                                                        ToolTip="{Binding ReconTooltip}">
+                                                    <TextBlock Text="{Binding ReconStatusDisplay}" Foreground="{Binding ReconBadgeForeground}"
+                                                               FontSize="11.5" FontWeight="{Binding ReconBadgeWeight}"/>
+                                                </Border>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTemplateColumn Header="Sygnały" Width="*" MinWidth="170">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Grid Background="Transparent" ToolTip="{Binding AnalyticsTooltip}">
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0">
+                                                        <TextBlock Text="{Binding AnalyticsIcon}" Foreground="{Binding AnalyticsForeground}" FontWeight="Bold" Margin="0,0,5,0"/>
+                                                        <TextBlock Text="{Binding AnalyticsShortDisplay}" Foreground="{Binding AnalyticsForeground}"
+                                                                   FontSize="11.5" TextTrimming="CharacterEllipsis"/>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTemplateColumn Header="RODO ucznia" Width="Auto" MinWidth="195">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Grid Background="Transparent" ToolTip="{Binding RodoModeDisplay}">
+                                                    <TextBlock Text="{Binding RodoModeDisplay}" VerticalAlignment="Center" Margin="4,0"
+                                                               TextTrimming="CharacterEllipsis"/>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+
+                            <!-- ETAP 3: PODGLĄD OSTATNICH UKOŃCZONYCH SESJI ARENY BOSSA W KLASIE -->
+                            <TextBlock Grid.Row="2" Text="⚔ Ostatnie ukończone sesje Areny Bossa w klasie (zsynchronizowane z Supabase)"
+                                       FontWeight="Bold" Foreground="#FFB74D" Margin="0,10,0,6"/>
+                            <DataGrid x:Name="ClassArenaSessionsGrid" Grid.Row="3" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" FontSize="12.5">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Data" Binding="{Binding CompletedAtDisplay}" Width="118"/>
+                                    <DataGridTextColumn Header="Uczeń" Binding="{Binding StudentLabel}" Width="165"/>
+                                    <DataGridTextColumn Header="Zakres (Dział / Rozdział)" Binding="{Binding ScopeDisplay}" Width="210"/>
+                                    <DataGridTextColumn Header="Tryb" Binding="{Binding ModeDisplay}" Width="105"/>
+                                    <DataGridTextColumn Header="Wynik" Binding="{Binding ScoreDisplay}" Width="92"/>
+                                    <DataGridTextColumn Header="Najsłabsze kompetencje" Binding="{Binding WeakCompetenciesDisplay}" Width="*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </TabItem>
+        </TabControl>
+        </Grid>
+    </Grid>
+</Window>

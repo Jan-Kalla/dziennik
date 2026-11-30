@@ -74,6 +74,8 @@ namespace GradebookApp
 
         public int WrittenWorkId { get; set; }
         public WrittenWork WrittenWork { get; set; } = null!;
+
+        public List<WrittenWorkTaskCompetency> TaskCompetencies { get; set; } = new List<WrittenWorkTaskCompetency>();
     }
 
     public class StudentWorkRecord
@@ -159,6 +161,8 @@ namespace GradebookApp
         
         public int WorkTemplateId { get; set; }
         public WorkTemplate WorkTemplate { get; set; } = null!;
+
+        public List<WorkTemplateTaskCompetency> TaskCompetencies { get; set; } = new List<WorkTemplateTaskCompetency>();
     }
 
     // Ten model reprezentuje sztywny plan zajęć w szkole (Godziny i Klasy)
@@ -249,6 +253,396 @@ namespace GradebookApp
         public DbSet<CurriculumNode> CurriculumNodes { get; set; }
         public DbSet<TopicFile> TopicFiles { get; set; }
         public DbSet<NonWorkingDayRule> NonWorkingDayRules { get; set; }
+
+        // Moduł "Kartografia Wiedzy / Atlas" (Etap 1)
+        public DbSet<UnitRegion> UnitRegions { get; set; }
+        public DbSet<ChapterZone> ChapterZones { get; set; }
+        public DbSet<TopicOutpost> TopicOutposts { get; set; }
+        public DbSet<Competency> Competencies { get; set; }
+        public DbSet<WrittenWorkTaskCompetency> WrittenWorkTaskCompetencies { get; set; }
+        public DbSet<WorkTemplateTaskCompetency> WorkTemplateTaskCompetencies { get; set; }
+        public DbSet<PdfMaterial> PdfMaterials { get; set; }
+        public DbSet<Mission> Missions { get; set; }
+        public DbSet<MissionTask> MissionTasks { get; set; }
+        public DbSet<StudentCompetencyState> StudentCompetencyStates { get; set; }
+        public DbSet<StudentTaskAttempt> StudentTaskAttempts { get; set; }
+        public DbSet<ClassRankingSettings> ClassRankingSettings { get; set; }
+        public DbSet<StudentRankingSettings> StudentRankingSettings { get; set; }
+        public DbSet<WeeklyProgressSnapshot> WeeklyProgressSnapshots { get; set; }
+
+        // Moduł "Kartografia Wiedzy / Atlas" (Etap 2: Pamięć, Margines, Rekonesans, Anty-AI v2)
+        public DbSet<StudentPathOverride> StudentPathOverrides { get; set; }
+        public DbSet<StudentEmber> StudentEmbers { get; set; }
+        public DbSet<StudentErrorTrap> StudentErrorTraps { get; set; }
+        public DbSet<PdfMarginPin> PdfMarginPins { get; set; }
+        public DbSet<RetakeRecon> RetakeRecons { get; set; }
+        public DbSet<StudentTelemetryFlag> StudentTelemetryFlags { get; set; }
+
+        // Moduł "Kartografia Wiedzy / Atlas" (Etap 3: Arena Bossa, Ekspedycja Klasowa Co-op)
+        public DbSet<ArenaSession> ArenaSessions { get; set; }
+        public DbSet<ClassExpedition> ClassExpeditions { get; set; }
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            base.OnModelCreating(modelBuilder);
+
+            // UnitRegion (Dział / Region)
+            modelBuilder.Entity<UnitRegion>(e =>
+            {
+                e.HasIndex(x => x.SyncId).IsUnique();
+                e.HasIndex(x => new { x.SchoolClassId, x.OrderIndex });
+                e.HasOne(x => x.SchoolClass)
+                    .WithMany()
+                    .HasForeignKey(x => x.SchoolClassId)
+                    .OnDelete(DeleteBehavior.SetNull);
+                e.HasOne(x => x.CurriculumNode)
+                    .WithMany()
+                    .HasForeignKey(x => x.CurriculumNodeId)
+                    .OnDelete(DeleteBehavior.SetNull);
+                e.HasOne(x => x.SummaryWrittenWork)
+                    .WithMany()
+                    .HasForeignKey(x => x.SummaryWrittenWorkId)
+                    .OnDelete(DeleteBehavior.SetNull);
+            });
+
+            // ChapterZone (Rozdział / Strefa)
+            modelBuilder.Entity<ChapterZone>(e =>
+            {
+                e.HasIndex(x => x.SyncId).IsUnique();
+                e.HasIndex(x => new { x.UnitRegionId, x.OrderIndex });
+                e.HasOne(x => x.UnitRegion)
+                    .WithMany(u => u.ChapterZones)
+                    .HasForeignKey(x => x.UnitRegionId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                e.HasOne(x => x.CurriculumNode)
+                    .WithMany()
+                    .HasForeignKey(x => x.CurriculumNodeId)
+                    .OnDelete(DeleteBehavior.SetNull);
+            });
+
+            // TopicOutpost (Temat / Posterunek)
+            modelBuilder.Entity<TopicOutpost>(e =>
+            {
+                e.HasIndex(x => x.SyncId).IsUnique();
+                e.HasIndex(x => new { x.ChapterZoneId, x.OrderIndex });
+                e.HasOne(x => x.ChapterZone)
+                    .WithMany(c => c.TopicOutposts)
+                    .HasForeignKey(x => x.ChapterZoneId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                e.HasOne(x => x.CurriculumNode)
+                    .WithMany()
+                    .HasForeignKey(x => x.CurriculumNodeId)
+                    .OnDelete(DeleteBehavior.SetNull);
+            });
+
+            // Competency (wspólny klucz łączący prace pisemne, materiały/misje i postęp ucznia)
+            modelBuilder.Entity<Competency>(e =>
+            {
+                e.HasIndex(x => x.SyncId).IsUnique();
+                e.HasIndex(x => x.Code).IsUnique();
+                e.HasIndex(x => new { x.TopicOutpostId, x.DifficultyLevel });
+                e.HasOne(x => x.TopicOutpost)
+                    .WithMany(t => t.Competencies)
+                    .HasForeignKey(x => x.TopicOutpostId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            // Relacja M:N: WrittenWorkTask <-> Competency
+            modelBuilder.Entity<WrittenWorkTaskCompetency>(e =>
+            {
+                e.HasIndex(x => x.SyncId).IsUnique();
+                e.HasIndex(x => new { x.WrittenWorkTaskId, x.CompetencyId }).IsUnique();
+                e.HasOne(x => x.WrittenWorkTask)
+                    .WithMany(t => t.TaskCompetencies)
+                    .HasForeignKey(x => x.WrittenWorkTaskId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                e.HasOne(x => x.Competency)
+                    .WithMany(c => c.WrittenWorkTasks)
+                    .HasForeignKey(x => x.CompetencyId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            // Relacja M:N: WorkTemplateTask <-> Competency
+            modelBuilder.Entity<WorkTemplateTaskCompetency>(e =>
+            {
+                e.HasIndex(x => x.SyncId).IsUnique();
+                e.HasIndex(x => new { x.WorkTemplateTaskId, x.CompetencyId }).IsUnique();
+                e.HasOne(x => x.WorkTemplateTask)
+                    .WithMany(t => t.TaskCompetencies)
+                    .HasForeignKey(x => x.WorkTemplateTaskId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                e.HasOne(x => x.Competency)
+                    .WithMany(c => c.WorkTemplateTasks)
+                    .HasForeignKey(x => x.CompetencyId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            // PdfMaterial
+            modelBuilder.Entity<PdfMaterial>(e =>
+            {
+                e.HasIndex(x => x.SyncId).IsUnique();
+                e.HasIndex(x => new { x.SchoolClassId, x.UnitRegionId });
+                e.HasOne(x => x.UnitRegion)
+                    .WithMany(u => u.PdfMaterials)
+                    .HasForeignKey(x => x.UnitRegionId)
+                    .OnDelete(DeleteBehavior.SetNull);
+                e.HasOne(x => x.ChapterZone)
+                    .WithMany(c => c.PdfMaterials)
+                    .HasForeignKey(x => x.ChapterZoneId)
+                    .OnDelete(DeleteBehavior.SetNull);
+                e.HasOne(x => x.TopicOutpost)
+                    .WithMany(t => t.PdfMaterials)
+                    .HasForeignKey(x => x.TopicOutpostId)
+                    .OnDelete(DeleteBehavior.SetNull);
+                e.HasOne(x => x.Competency)
+                    .WithMany(c => c.PdfMaterials)
+                    .HasForeignKey(x => x.CompetencyId)
+                    .OnDelete(DeleteBehavior.SetNull);
+                e.HasOne(x => x.SchoolClass)
+                    .WithMany()
+                    .HasForeignKey(x => x.SchoolClassId)
+                    .OnDelete(DeleteBehavior.SetNull);
+                e.HasOne(x => x.TopicFile)
+                    .WithMany()
+                    .HasForeignKey(x => x.TopicFileId)
+                    .OnDelete(DeleteBehavior.SetNull);
+            });
+
+            // Mission (Typ A / B / C)
+            modelBuilder.Entity<Mission>(e =>
+            {
+                e.HasIndex(x => x.SyncId).IsUnique();
+                e.HasIndex(x => new { x.TopicOutpostId, x.OrderIndex });
+                e.HasIndex(x => new { x.CompetencyId, x.DifficultyLevel });
+                e.HasOne(x => x.TopicOutpost)
+                    .WithMany(t => t.Missions)
+                    .HasForeignKey(x => x.TopicOutpostId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                e.HasOne(x => x.Competency)
+                    .WithMany(c => c.Missions)
+                    .HasForeignKey(x => x.CompetencyId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                e.HasOne(x => x.PdfMaterial)
+                    .WithMany(p => p.Missions)
+                    .HasForeignKey(x => x.PdfMaterialId)
+                    .OnDelete(DeleteBehavior.SetNull);
+            });
+
+            // MissionTask (+ 3-poziomowa Latarnia)
+            modelBuilder.Entity<MissionTask>(e =>
+            {
+                e.HasIndex(x => x.SyncId).IsUnique();
+                e.HasIndex(x => new { x.MissionId, x.OrderIndex });
+                e.HasOne(x => x.Mission)
+                    .WithMany(m => m.Tasks)
+                    .HasForeignKey(x => x.MissionId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            // StudentCompetencyState
+            modelBuilder.Entity<StudentCompetencyState>(e =>
+            {
+                e.HasIndex(x => x.SyncId).IsUnique();
+                e.HasIndex(x => new { x.StudentId, x.CompetencyId }).IsUnique();
+                e.HasIndex(x => new { x.StudentId, x.NextReviewAt });
+                e.HasOne(x => x.Student)
+                    .WithMany()
+                    .HasForeignKey(x => x.StudentId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                e.HasOne(x => x.Competency)
+                    .WithMany(c => c.StudentStates)
+                    .HasForeignKey(x => x.CompetencyId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            // StudentTaskAttempt
+            modelBuilder.Entity<StudentTaskAttempt>(e =>
+            {
+                e.HasIndex(x => x.SyncId).IsUnique();
+                e.HasIndex(x => new { x.StudentId, x.MissionId, x.AttemptedAt });
+                e.HasIndex(x => x.TriggeredErrorTag);
+                e.HasOne(x => x.Student)
+                    .WithMany()
+                    .HasForeignKey(x => x.StudentId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                e.HasOne(x => x.Mission)
+                    .WithMany()
+                    .HasForeignKey(x => x.MissionId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                e.HasOne(x => x.MissionTask)
+                    .WithMany(t => t.Attempts)
+                    .HasForeignKey(x => x.MissionTaskId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            // ClassRankingSettings (polityka RODO per klasa)
+            modelBuilder.Entity<ClassRankingSettings>(e =>
+            {
+                e.HasIndex(x => x.SyncId).IsUnique();
+                e.HasIndex(x => x.SchoolClassId).IsUnique();
+                e.HasOne(x => x.SchoolClass)
+                    .WithMany()
+                    .HasForeignKey(x => x.SchoolClassId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            // StudentRankingSettings (wybór 1 z 3 wariantów RODO per uczeń)
+            modelBuilder.Entity<StudentRankingSettings>(e =>
+            {
+                e.HasIndex(x => x.SyncId).IsUnique();
+                e.HasIndex(x => x.StudentId).IsUnique();
+                e.HasOne(x => x.Student)
+                    .WithMany()
+                    .HasForeignKey(x => x.StudentId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            // WeeklyProgressSnapshot
+            modelBuilder.Entity<WeeklyProgressSnapshot>(e =>
+            {
+                e.HasIndex(x => x.SyncId).IsUnique();
+                e.HasIndex(x => new { x.StudentId, x.WeekStartDate }).IsUnique();
+                e.HasIndex(x => new { x.SchoolClassId, x.WeekStartDate });
+                e.HasOne(x => x.Student)
+                    .WithMany()
+                    .HasForeignKey(x => x.StudentId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                e.HasOne(x => x.SchoolClass)
+                    .WithMany()
+                    .HasForeignKey(x => x.SchoolClassId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            // Etap 2: StudentPathOverride (wyjątki liniowej kolejności per uczeń)
+            modelBuilder.Entity<StudentPathOverride>(e =>
+            {
+                e.HasIndex(x => x.SyncId).IsUnique();
+                e.HasIndex(x => new { x.StudentId, x.UnitRegionId, x.ChapterZoneId });
+                e.HasOne(x => x.Student)
+                    .WithMany()
+                    .HasForeignKey(x => x.StudentId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                e.HasOne(x => x.UnitRegion)
+                    .WithMany()
+                    .HasForeignKey(x => x.UnitRegionId)
+                    .OnDelete(DeleteBehavior.SetNull);
+                e.HasOne(x => x.ChapterZone)
+                    .WithMany()
+                    .HasForeignKey(x => x.ChapterZoneId)
+                    .OnDelete(DeleteBehavior.SetNull);
+            });
+
+            // Etap 2: StudentEmber (Niepękający Żar)
+            modelBuilder.Entity<StudentEmber>(e =>
+            {
+                e.HasIndex(x => x.SyncId).IsUnique();
+                e.HasIndex(x => x.StudentId).IsUnique();
+                e.HasOne(x => x.Student)
+                    .WithMany()
+                    .HasForeignKey(x => x.StudentId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            // Etap 2: StudentErrorTrap (Bestiariusz pomyłek)
+            modelBuilder.Entity<StudentErrorTrap>(e =>
+            {
+                e.HasIndex(x => x.SyncId).IsUnique();
+                e.HasIndex(x => new { x.StudentId, x.ErrorTag }).IsUnique();
+                e.HasOne(x => x.Student)
+                    .WithMany()
+                    .HasForeignKey(x => x.StudentId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                e.HasOne(x => x.Competency)
+                    .WithMany()
+                    .HasForeignKey(x => x.CompetencyId)
+                    .OnDelete(DeleteBehavior.SetNull);
+            });
+
+            // Etap 2: PdfMarginPin (Margines — anonimowe pinezki na PDF)
+            modelBuilder.Entity<PdfMarginPin>(e =>
+            {
+                e.HasIndex(x => x.SyncId).IsUnique();
+                e.HasIndex(x => new { x.PdfMaterialId, x.PageNumber });
+                e.HasIndex(x => new { x.PdfMaterialId, x.StudentAnonHash, x.PageNumber });
+                e.HasOne(x => x.PdfMaterial)
+                    .WithMany()
+                    .HasForeignKey(x => x.PdfMaterialId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                e.HasOne(x => x.SchoolClass)
+                    .WithMany()
+                    .HasForeignKey(x => x.SchoolClassId)
+                    .OnDelete(DeleteBehavior.SetNull);
+            });
+
+            // Etap 2: RetakeRecon (Rekonesans Poprawkowy / Operacja Powrót)
+            modelBuilder.Entity<RetakeRecon>(e =>
+            {
+                e.HasIndex(x => x.SyncId).IsUnique();
+                e.HasIndex(x => new { x.StudentId, x.WrittenWorkId }).IsUnique();
+                e.HasIndex(x => x.Status);
+                e.HasOne(x => x.Student)
+                    .WithMany()
+                    .HasForeignKey(x => x.StudentId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                e.HasOne(x => x.WrittenWork)
+                    .WithMany()
+                    .HasForeignKey(x => x.WrittenWorkId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            // Etap 2: StudentTelemetryFlag (cicha telemetria Anty-AI — wyłącznie dla nauczyciela)
+            modelBuilder.Entity<StudentTelemetryFlag>(e =>
+            {
+                e.HasIndex(x => x.SyncId).IsUnique();
+                e.HasIndex(x => new { x.StudentId, x.IsReviewedByTeacher, x.DetectedAt });
+                e.HasOne(x => x.Student)
+                    .WithMany()
+                    .HasForeignKey(x => x.StudentId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                e.HasOne(x => x.Mission)
+                    .WithMany()
+                    .HasForeignKey(x => x.MissionId)
+                    .OnDelete(DeleteBehavior.SetNull);
+                e.HasOne(x => x.WrittenWork)
+                    .WithMany()
+                    .HasForeignKey(x => x.WrittenWorkId)
+                    .OnDelete(DeleteBehavior.SetNull);
+            });
+
+            // Etap 3: ArenaSession (Arena Bossa / Raport Kartografa)
+            modelBuilder.Entity<ArenaSession>(e =>
+            {
+                e.HasIndex(x => x.SyncId).IsUnique();
+                e.HasIndex(x => new { x.StudentId, x.UnitRegionId, x.CompletedAt });
+                e.HasOne(x => x.Student)
+                    .WithMany()
+                    .HasForeignKey(x => x.StudentId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                e.HasOne(x => x.UnitRegion)
+                    .WithMany()
+                    .HasForeignKey(x => x.UnitRegionId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                e.HasOne(x => x.ChapterZone)
+                    .WithMany()
+                    .HasForeignKey(x => x.ChapterZoneId)
+                    .OnDelete(DeleteBehavior.SetNull);
+            });
+
+            // Etap 3: ClassExpedition (Wspólna Mgła i Ekspedycja Klasowa Co-op)
+            modelBuilder.Entity<ClassExpedition>(e =>
+            {
+                e.HasIndex(x => x.SyncId).IsUnique();
+                e.HasIndex(x => new { x.SchoolClassId, x.UnitRegionId }).IsUnique();
+                e.HasOne(x => x.SchoolClass)
+                    .WithMany()
+                    .HasForeignKey(x => x.SchoolClassId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                e.HasOne(x => x.UnitRegion)
+                    .WithMany()
+                    .HasForeignKey(x => x.UnitRegionId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+        }
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         {

@@ -32,7 +32,6 @@ namespace GradebookApp
             
             LoadClassNames();
             SetupData();
-            DefaultRoomTextBox.Text = Services.AppConfig.Settings.DefaultRoom ?? "";
         }
 
         private void LoadClassNames()
@@ -160,6 +159,9 @@ namespace GradebookApp
 
             _dailyRows.Clear();
 
+            bool hideDuties = HideDailyDutiesCheckBox?.IsChecked == true;
+            bool hideRetakes = HideDailyRetakesCheckBox?.IsChecked == true;
+
             var regularDailyRows = new List<DailyRowWrapper>();
             foreach (var row in _scheduleRows)
             {
@@ -167,31 +169,40 @@ namespace GradebookApp
                 // Uwzględniamy obecność Uwag (Notes) w warunku wyświetlania wiersza
                 if (!string.IsNullOrWhiteSpace(wrapper.ClassName) || !string.IsNullOrWhiteSpace(wrapper.Material) || !string.IsNullOrWhiteSpace(wrapper.Notes) || row.ForceShow)
                 {
+                    if (hideDuties && string.IsNullOrWhiteSpace(wrapper.TimeSlot) && !row.ForceShow)
+                        continue;
+
+                    if (hideRetakes && IsRetakeSlotClassName(wrapper.ClassName))
+                        continue;
+
                     regularDailyRows.Add(wrapper);
                 }
             }
 
-            var retakes = _dataService.GetPlannedRetakesForDate(_currentDate.Date);
-
-            // Grupujemy poprawki na tę samą godzinę w jeden wiersz
-            var retakesByTime = retakes
-                .GroupBy(r => SmartTimeParser.ExtractStartTime(r.Time))
-                .OrderBy(g => TimeSpan.TryParse(g.Key, out var ts) ? ts : TimeSpan.MaxValue)
-                .ToList();
-
             var retakeWrappers = new List<DailyRowWrapper>();
-            foreach (var group in retakesByTime)
+            if (!hideRetakes)
             {
-                string retakeStart = group.Key;
-                var matchingRow = _scheduleRows.FirstOrDefault(r => SmartTimeParser.ExtractStartTime(r.TimeSlot) == retakeStart);
-                string lessonNum = matchingRow?.LessonNumber ?? "";
-                if (string.IsNullOrEmpty(lessonNum))
-                {
-                    matchingRow = _scheduleRows.FirstOrDefault(r => !string.IsNullOrEmpty(r.TimeSlot) && r.TimeSlot.Contains(retakeStart));
-                    lessonNum = matchingRow?.LessonNumber ?? "";
-                }
+                var retakes = _dataService.GetPlannedRetakesForDate(_currentDate.Date);
 
-                retakeWrappers.Add(new DailyRowWrapper(group.ToList(), lessonNum, retakeStart));
+                // Grupujemy poprawki na tę samą godzinę w jeden wiersz
+                var retakesByTime = retakes
+                    .GroupBy(r => SmartTimeParser.ExtractStartTime(r.Time))
+                    .OrderBy(g => TimeSpan.TryParse(g.Key, out var ts) ? ts : TimeSpan.MaxValue)
+                    .ToList();
+
+                foreach (var group in retakesByTime)
+                {
+                    string retakeStart = group.Key;
+                    var matchingRow = _scheduleRows.FirstOrDefault(r => SmartTimeParser.ExtractStartTime(r.TimeSlot) == retakeStart);
+                    string lessonNum = matchingRow?.LessonNumber ?? "";
+                    if (string.IsNullOrEmpty(lessonNum))
+                    {
+                        matchingRow = _scheduleRows.FirstOrDefault(r => !string.IsNullOrEmpty(r.TimeSlot) && r.TimeSlot.Contains(retakeStart));
+                        lessonNum = matchingRow?.LessonNumber ?? "";
+                    }
+
+                    retakeWrappers.Add(new DailyRowWrapper(group.ToList(), lessonNum, retakeStart));
+                }
             }
 
             // Zachowujemy kolejność z planu tygodniowego (_scheduleRows), aby dyżury nie spadały na dół!
@@ -357,6 +368,18 @@ namespace GradebookApp
             return fullMat?.Trim() ?? "";
         }
 
+        private static bool IsRetakeSlotClassName(string? className)
+        {
+            if (string.IsNullOrWhiteSpace(className)) return false;
+            return className.Contains("popraw", StringComparison.OrdinalIgnoreCase) ||
+                   className.Contains("konsultacj", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private void DailyFilterCheckBox_Click(object sender, RoutedEventArgs e)
+        {
+            RefreshDailyView();
+        }
+
         private void HideDutiesCheckBox_Click(object sender, RoutedEventArgs e)
         {
             ApplyWeeklyFilter();
@@ -516,25 +539,6 @@ namespace GradebookApp
         private void MenuItem_BlockRightClick(object sender, MouseButtonEventArgs e)
         {
             e.Handled = true;
-        }
-
-        private void DefaultRoomTextBox_LostFocus(object sender, RoutedEventArgs e)
-        {
-            var newRoom = DefaultRoomTextBox.Text.Trim();
-            if (Services.AppConfig.Settings.DefaultRoom != newRoom)
-            {
-                Services.AppConfig.Settings.DefaultRoom = newRoom;
-                Services.AppConfig.SaveSettings(Services.AppConfig.Settings);
-                _ = System.Threading.Tasks.Task.Run(async () =>
-                {
-                    try
-                    {
-                        var sync = new Services.CloudSyncService();
-                        if (sync.IsConfigured) await sync.SyncTeacherScheduleToCloudAsync();
-                    }
-                    catch { }
-                });
-            }
         }
 
         // Bezkompromisowa obsługa PPM na komórce planu lekcji w widoku tygodniowym

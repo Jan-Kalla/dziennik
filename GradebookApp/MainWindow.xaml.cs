@@ -377,10 +377,10 @@ namespace GradebookApp
             }
         }
 
-        private void OpenStudentActivationCodes_Click(object sender, RoutedEventArgs e)
+        private void OpenMatAppWindow_Click(object sender, RoutedEventArgs e)
         {
-            var win = new StudentActivationCodesWindow { Owner = this };
-            win.ShowDialog();
+            var win = new AtlasManagerWindow { Owner = this };
+            win.Show();
         }
 
         // --- SYNCHRONIZACJA Z CHMURĄ ---

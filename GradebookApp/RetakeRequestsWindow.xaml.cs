@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Media;
 using Microsoft.EntityFrameworkCore;
 
 namespace GradebookApp
@@ -23,6 +24,12 @@ namespace GradebookApp
         public string RequestedTime { get; set; } = "";
         public string RequestedNote { get; set; } = "";
         public string DisplaySlotInfo { get; set; } = "";
+        public string ReconStatusDisplay { get; set; } = "—";
+        public string ReconTooltip { get; set; } = "Brak aktywnej ścieżki Rekonesansu w Atlasie dla tej pracy.";
+        public Brush ReconBadgeBackground { get; set; } = Brushes.Transparent;
+        public Brush ReconBadgeBorder { get; set; } = Brushes.Transparent;
+        public Brush ReconBadgeForeground { get; set; } = new SolidColorBrush(Color.FromRgb(138, 138, 138));
+        public FontWeight ReconBadgeWeight { get; set; } = FontWeights.Normal;
     }
 
     public partial class RetakeRequestsWindow : Window
@@ -87,6 +94,22 @@ namespace GradebookApp
                     .Where(r => r.WantsToRetake)
                     .ToList();
 
+                var studentIds = records.Select(r => r.StudentId).Distinct().ToList();
+                var workIds = records.Select(r => r.WrittenWorkId).Distinct().ToList();
+                var reconsByKey = db.RetakeRecons
+                    .Where(rr => studentIds.Contains(rr.StudentId) && workIds.Contains(rr.WrittenWorkId) && rr.Status != RetakeReconStatus.Archived)
+                    .ToList()
+                    .GroupBy(rr => (rr.StudentId, rr.WrittenWorkId))
+                    .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.UpdatedAt).First());
+
+                var readyBg = new SolidColorBrush(Color.FromRgb(22, 68, 56));
+                var readyBorder = new SolidColorBrush(Color.FromRgb(52, 211, 153));
+                var readyFg = new SolidColorBrush(Color.FromRgb(167, 243, 208));
+                var activeBg = new SolidColorBrush(Color.FromRgb(38, 43, 66));
+                var activeBorder = new SolidColorBrush(Color.FromRgb(129, 140, 248));
+                var activeFg = new SolidColorBrush(Color.FromRgb(199, 210, 254));
+                var mutedFg = new SolidColorBrush(Color.FromRgb(138, 138, 138));
+
                 var viewModels = records.Select(r =>
                 {
                     string datePart = !string.IsNullOrWhiteSpace(r.RequestedSlotDate) ? r.RequestedSlotDate.Trim() : "";
@@ -109,6 +132,21 @@ namespace GradebookApp
                         slotInfo = "Brak preferencji (dowolny termin)";
                     }
 
+                    reconsByKey.TryGetValue((r.StudentId, r.WrittenWorkId), out var recon);
+                    bool isReady = recon != null && (recon.Status == RetakeReconStatus.ReadyForRetake
+                        || (recon.RequiredMissionsCount > 0 && recon.CompletedMissionsCount >= recon.RequiredMissionsCount));
+
+                    string reconText = isReady
+                        ? "✓ Gotowy do poprawy"
+                        : recon != null
+                            ? $"W trakcie ({recon.CompletedMissionsCount}/{recon.RequiredMissionsCount})"
+                            : "—";
+                    string reconTip = isReady
+                        ? $"Uczeń ukończył Rekonesans Poprawkowy w Atlasie ({recon!.CompletedMissionsCount}/{recon.RequiredMissionsCount} misji)."
+                        : recon != null
+                            ? $"Rekonesans Poprawkowy w toku: ukończono {recon.CompletedMissionsCount} z {recon.RequiredMissionsCount} misji."
+                            : "Brak aktywnej ścieżki Rekonesansu w Atlasie dla tej pracy.";
+
                     return new RetakeRequestViewModel
                     {
                         RecordId = r.Id,
@@ -121,7 +159,13 @@ namespace GradebookApp
                         RequestedDate = datePart,
                         RequestedTime = timePart,
                         RequestedNote = r.RequestedStudentNote?.Trim() ?? "",
-                        DisplaySlotInfo = slotInfo
+                        DisplaySlotInfo = slotInfo,
+                        ReconStatusDisplay = reconText,
+                        ReconTooltip = reconTip,
+                        ReconBadgeBackground = isReady ? readyBg : recon != null ? activeBg : Brushes.Transparent,
+                        ReconBadgeBorder = isReady ? readyBorder : recon != null ? activeBorder : Brushes.Transparent,
+                        ReconBadgeForeground = isReady ? readyFg : recon != null ? activeFg : mutedFg,
+                        ReconBadgeWeight = isReady ? FontWeights.Bold : FontWeights.Normal
                     };
                 })
                 .OrderBy(v => v.GroupHeader)
@@ -130,15 +174,135 @@ namespace GradebookApp
 
                 Requests = new ObservableCollection<RetakeRequestViewModel>(viewModels);
 
-                ICollectionView cv = CollectionViewSource.GetDefaultView(Requests);
-                cv.GroupDescriptions.Add(new PropertyGroupDescription("GroupHeader"));
+                if (EmptyStatePanel != null && RequestsDataGrid != null)
+                {
+                    EmptyStatePanel.Visibility = viewModels.Any() ? Visibility.Collapsed : Visibility.Visible;
+                    RequestsDataGrid.Visibility = viewModels.Any() ? Visibility.Visible : Visibility.Collapsed;
+                }
+
+                ICollectionView? cv = CollectionViewSource.GetDefaultView(Requests);
+                if (cv != null)
+                {
+                    cv.GroupDescriptions.Add(new PropertyGroupDescription("GroupHeader"));
+                }
                 
-                RequestsDataGrid.ItemsSource = cv;
+                if (RequestsDataGrid != null)
+                {
+                    RequestsDataGrid.ItemsSource = cv;
+                }
             }
         }
 
         // =========================================================================
-        // NOWOŚĆ: MAGIA AUTOMATYCZNEGO PRZYPISYWANIA LUB OTWIERANIA OKNA PLANOWANIA
+        // PRZYPISANIE POJEDYNCZEGO UCZNIA Z LISTY
+        // =========================================================================
+        private void AssignSingleRequest_Click(object sender, RoutedEventArgs e)
+        {
+            if (Mouse.RightButton == MouseButtonState.Pressed) return;
+
+            if ((sender as FrameworkElement)?.DataContext is RetakeRequestViewModel vm)
+            {
+                int workId = vm.WorkId;
+                int classId = vm.ClassId;
+                var studentIds = new List<int> { vm.StudentId };
+
+                using (var db = new AppDbContext())
+                {
+                    var existingRetake = db.PlannedRetakes
+                        .Include(pr => pr.Attendees)
+                        .Include(pr => pr.WrittenWork).ThenInclude(w => w.SchoolClass)
+                        .FirstOrDefault(pr => pr.WrittenWorkId == workId);
+
+                    if (existingRetake != null)
+                    {
+                        if (!existingRetake.Attendees.Any(a => a.StudentId == vm.StudentId))
+                        {
+                            existingRetake.Attendees.Add(new PlannedRetakeStudent { StudentId = vm.StudentId });
+                        }
+
+                        var record = db.StudentWorkRecords.FirstOrDefault(r => r.WrittenWorkId == workId && r.StudentId == vm.StudentId);
+                        if (record != null)
+                        {
+                            record.WantsToRetake = false;
+                            record.RequestedSlotDate = null;
+                            record.RequestedSlotTime = null;
+                            record.RequestedStudentNote = null;
+                        }
+                        db.SaveChanges();
+
+                        try
+                        {
+                            var syncService = new Services.CloudSyncService();
+                            if (syncService.IsConfigured && existingRetake.WrittenWork?.SchoolClass != null)
+                            {
+                                string className = existingRetake.WrittenWork.SchoolClass.Name;
+                                string confirmedDate = existingRetake.Date.ToString("yyyy-MM-dd");
+                                string workTitle = existingRetake.WrittenWork?.Title ?? "poprawy";
+                                _ = System.Threading.Tasks.Task.Run(() => syncService.ConfirmRetakeForStudentsAsync(
+                                    workId,
+                                    className,
+                                    new List<int> { vm.JournalNumber },
+                                    confirmedDate,
+                                    existingRetake.Time,
+                                    workTitle
+                                ));
+                            }
+                        }
+                        catch { }
+
+                        MessageBox.Show(
+                            $"Uczeń {vm.StudentName} został pomyślnie dopisany do terminu:\n\n" +
+                            $"Praca: {existingRetake.WrittenWork?.Title}\n" +
+                            $"Data: {existingRetake.Date:dd.MM.yyyy} ({existingRetake.Time})\n\n" +
+                            $"Uczeń otrzymał potwierdzenie w aplikacji MatApp.", 
+                            "Uczeń dopisany do terminu", 
+                            MessageBoxButton.OK, 
+                            MessageBoxImage.Information
+                        );
+                        LoadData();
+                        (Owner as MainWindow)?.RefreshGlobalCalendar();
+                        (Owner as MainWindow)?.MainLessonTabControl?.RefreshDailyView();
+                    }
+                    else
+                    {
+                        DateTime? preDate = null;
+                        string? preTime = null;
+                        if (!string.IsNullOrEmpty(vm.RequestedDate) && System.DateTime.TryParse(vm.RequestedDate, out var parsedDate))
+                        {
+                            preDate = parsedDate;
+                            preTime = vm.RequestedTime;
+                        }
+
+                        var dialog = new PlanRetakeDialog(classId, null, workId, studentIds, preDate, preTime) { Owner = this };
+                        if (dialog.ShowDialog() == true)
+                        {
+                            var record = db.StudentWorkRecords.FirstOrDefault(r => r.WrittenWorkId == workId && r.StudentId == vm.StudentId);
+                            if (record != null)
+                            {
+                                record.WantsToRetake = false;
+                                record.RequestedSlotDate = null;
+                                record.RequestedSlotTime = null;
+                                record.RequestedStudentNote = null;
+                                db.SaveChanges();
+                            }
+                            LoadData();
+                            MessageBox.Show(
+                                $"Pomyślnie utworzono termin poprawy dla ucznia {vm.StudentName}.\n" +
+                                $"Termin został zapisany w terminarzu, a uczeń otrzymał powiadomienie.", 
+                                "Termin zaplanowany", 
+                                MessageBoxButton.OK, 
+                                MessageBoxImage.Information
+                            );
+                            (Owner as MainWindow)?.RefreshGlobalCalendar();
+                            (Owner as MainWindow)?.MainLessonTabControl?.RefreshDailyView();
+                        }
+                    }
+                }
+            }
+        }
+
+        // =========================================================================
+        // PRZYPISANIE CAŁEJ GRUPY UCZNIÓW DO PRACY
         // =========================================================================
         private void AssignToRetake_Click(object sender, RoutedEventArgs e)
         {
@@ -153,6 +317,7 @@ namespace GradebookApp
                 // Ponieważ wszyscy w grupie należą do tej samej klasy i piszą tę samą pracę, bierzemy parametry z pierwszego:
                 int workId = items.First().WorkId;
                 int classId = items.First().ClassId;
+                string groupTitle = items.First().GroupHeader;
                 var studentIds = items.Select(i => i.StudentId).ToList();
 
                 using (var db = new AppDbContext())
@@ -165,7 +330,7 @@ namespace GradebookApp
                     
                     if (existingRetake != null)
                     {
-                        // 1. TERMIN JUŻ ISTNIEJE -> Dopisujemy "po cichu" do istniejącej poprawy
+                        // 1. TERMIN JUŻ ISTNIEJE -> Dopisujemy do istniejącej poprawy
                         int added = 0;
                         foreach(var sId in studentIds)
                         {
@@ -175,7 +340,6 @@ namespace GradebookApp
                                 added++;
                             }
                             
-                            // Wyłączamy powiadomienie chęci poprawy
                             var record = db.StudentWorkRecords.FirstOrDefault(r => r.WrittenWorkId == workId && r.StudentId == sId);
                             if (record != null)
                             {
@@ -194,25 +358,38 @@ namespace GradebookApp
                             var syncService = new Services.CloudSyncService();
                             if (syncService.IsConfigured && existingRetake.WrittenWork?.SchoolClass != null)
                             {
+                                string className = existingRetake.WrittenWork.SchoolClass.Name;
                                 var jNums = db.Students.Where(s => studentIds.Contains(s.Id)).Select(s => s.JournalNumber).ToList();
                                 string confirmedDate = existingRetake.Date.ToString("yyyy-MM-dd");
+                                string workTitle = existingRetake.WrittenWork?.Title ?? "poprawy";
                                 _ = System.Threading.Tasks.Task.Run(() => syncService.ConfirmRetakeForStudentsAsync(
                                     workId,
-                                    existingRetake.WrittenWork.SchoolClass.Name,
+                                    className,
                                     jNums,
                                     confirmedDate,
-                                    existingRetake.Time
+                                    existingRetake.Time,
+                                    workTitle
                                 ));
                             }
                         }
                         catch { }
 
-                        MessageBox.Show($"Termin tej poprawy znajduje się już w kalendarzu globalnym!\nDopisano do niego {added} uczniów z listy.", "Gotowe!", MessageBoxButton.OK, MessageBoxImage.Information);
-                        LoadData(); // Odświeża tabelkę zdejmując załatwionych uczniów
+                        MessageBox.Show(
+                            $"Pomyślnie dopisano uczniów do istniejącego terminu!\n\n" +
+                            $"Praca: {existingRetake.WrittenWork?.Title}\n" +
+                            $"Termin: {existingRetake.Date:dd.MM.yyyy} ({existingRetake.Time})\n" +
+                            $"Liczba dopisanych uczniów: {added} z {studentIds.Count}\n\n" +
+                            $"Uczniowie otrzymali potwierdzenie w aplikacji MatApp.", 
+                            "Uczniowie przypisani do terminu", 
+                            MessageBoxButton.OK, 
+                            MessageBoxImage.Information
+                        );
+                        LoadData();
+                        (Owner as MainWindow)?.RefreshGlobalCalendar();
+                        (Owner as MainWindow)?.MainLessonTabControl?.RefreshDailyView();
                     }
                     else
                     {
-                        // Sprawdzamy, czy uczeń wskazał preferowaną datę i godzinę
                         DateTime? preDate = null;
                         string? preTime = null;
                         var firstReq = items.FirstOrDefault(i => !string.IsNullOrEmpty(i.RequestedDate));
@@ -222,12 +399,11 @@ namespace GradebookApp
                             preTime = firstReq.RequestedTime;
                         }
 
-                        // 2. TERMINU JESZCZE NIE MA -> Otwieramy okno planowania, przekazując wyselekcjonowane dane wraz z terminem wskazanym przez ucznia!
+                        // 2. TERMINU JESZCZE NIE MA -> Otwieramy okno planowania
                         var dialog = new PlanRetakeDialog(classId, null, workId, studentIds, preDate, preTime) { Owner = this };
                         
                         if (dialog.ShowDialog() == true)
                         {
-                            // Po udanym zaplanowaniu nowej daty zdejmujemy flagi WantsToRetake
                             var records = db.StudentWorkRecords.Where(r => r.WrittenWorkId == workId && studentIds.Contains(r.StudentId)).ToList();
                             foreach(var r in records)
                             {
@@ -239,13 +415,24 @@ namespace GradebookApp
                             
                             db.SaveChanges();
                             LoadData();
+
+                            MessageBox.Show(
+                                $"Pomyślnie utworzono nowy termin poprawy!\n\n" +
+                                $"{groupTitle}\n" +
+                                $"Przypisano {studentIds.Count} uczniów.\n\n" +
+                                $"Termin jest już w terminarzu, a uczniowie otrzymali powiadomienie.", 
+                                "Termin zaplanowany!", 
+                                MessageBoxButton.OK, 
+                                MessageBoxImage.Information
+                            );
+
+                            (Owner as MainWindow)?.RefreshGlobalCalendar();
                             (Owner as MainWindow)?.MainLessonTabControl?.RefreshDailyView();
                         }
                     }
                 }
             }
         }
-        // =========================================================================
 
         private void RemoveRequest_Click(object sender, RoutedEventArgs e)
         {
@@ -253,6 +440,11 @@ namespace GradebookApp
 
             if ((sender as FrameworkElement)?.DataContext is RetakeRequestViewModel vm)
             {
+                if (MessageBox.Show($"Czy na pewno chcesz odrzucić zgłoszenie ucznia {vm.StudentName}?", "Odrzucenie zgłoszenia", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                {
+                    return;
+                }
+
                 using (var db = new AppDbContext())
                 {
                     var record = db.StudentWorkRecords.Find(vm.RecordId);
@@ -264,8 +456,28 @@ namespace GradebookApp
                         record.RequestedStudentNote = null;
                         db.SaveChanges();
                     }
+
+                    // Usunięcie również z chmury Supabase
+                    try
+                    {
+                        var syncService = new Services.CloudSyncService();
+                        if (syncService.IsConfigured)
+                        {
+                            var student = db.Students.Include(s => s.SchoolClass).FirstOrDefault(s => s.Id == vm.StudentId);
+                            if (student != null)
+                            {
+                                _ = System.Threading.Tasks.Task.Run(() => syncService.CancelOrDeleteRetakeSignupsInCloudAsync(
+                                    vm.WorkId,
+                                    student.SchoolClass.Name,
+                                    new List<int> { student.JournalNumber },
+                                    "poprawa"
+                                ));
+                            }
+                        }
+                    }
+                    catch { }
                 }
-                Requests.Remove(vm);
+                LoadData();
             }
         }
 

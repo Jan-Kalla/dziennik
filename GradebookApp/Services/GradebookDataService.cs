@@ -299,6 +299,438 @@ namespace GradebookApp.Services
                 if (nodesToMigrate.Any()) _dbContext.SaveChanges();
             }
             catch { }
+
+            // 10. Tabele modułu "Kartografia Wiedzy / Atlas" (Etap 1 - idempotentne zabezpieczenie startowe)
+            EnsureAtlasTablesCreated();
+        }
+
+        private void EnsureAtlasTablesCreated()
+        {
+            _dbContext.Database.ExecuteSqlRaw(@"
+                CREATE TABLE IF NOT EXISTS ""UnitRegions"" (
+                    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_UnitRegions"" PRIMARY KEY AUTOINCREMENT,
+                    ""SyncId"" TEXT NOT NULL,
+                    ""Name"" TEXT NOT NULL,
+                    ""Description"" TEXT NULL,
+                    ""OrderIndex"" INTEGER NOT NULL DEFAULT 0,
+                    ""IconKey"" TEXT NULL,
+                    ""ColorHex"" TEXT NULL,
+                    ""SchoolClassId"" INTEGER NULL,
+                    ""CurriculumNodeId"" INTEGER NULL,
+                    ""SummaryWrittenWorkId"" INTEGER NULL,
+                    ""FreezeAtDate"" TEXT NULL,
+                    ""IsFrozen"" INTEGER NOT NULL DEFAULT 0,
+                    ""CreatedAt"" TEXT NOT NULL,
+                    ""UpdatedAt"" TEXT NOT NULL,
+                    CONSTRAINT ""FK_UnitRegions_Classes_SchoolClassId"" FOREIGN KEY (""SchoolClassId"") REFERENCES ""Classes"" (""Id"") ON DELETE SET NULL,
+                    CONSTRAINT ""FK_UnitRegions_CurriculumNodes_CurriculumNodeId"" FOREIGN KEY (""CurriculumNodeId"") REFERENCES ""CurriculumNodes"" (""Id"") ON DELETE SET NULL,
+                    CONSTRAINT ""FK_UnitRegions_WrittenWorks_SummaryWrittenWorkId"" FOREIGN KEY (""SummaryWrittenWorkId"") REFERENCES ""WrittenWorks"" (""Id"") ON DELETE SET NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_UnitRegions_SyncId"" ON ""UnitRegions"" (""SyncId"");
+                CREATE INDEX IF NOT EXISTS ""IX_UnitRegions_SchoolClassId_OrderIndex"" ON ""UnitRegions"" (""SchoolClassId"", ""OrderIndex"");
+
+                CREATE TABLE IF NOT EXISTS ""ChapterZones"" (
+                    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_ChapterZones"" PRIMARY KEY AUTOINCREMENT,
+                    ""SyncId"" TEXT NOT NULL,
+                    ""UnitRegionId"" INTEGER NOT NULL,
+                    ""Name"" TEXT NOT NULL,
+                    ""Description"" TEXT NULL,
+                    ""OrderIndex"" INTEGER NOT NULL DEFAULT 0,
+                    ""CurriculumNodeId"" INTEGER NULL,
+                    ""CreatedAt"" TEXT NOT NULL,
+                    ""UpdatedAt"" TEXT NOT NULL,
+                    CONSTRAINT ""FK_ChapterZones_UnitRegions_UnitRegionId"" FOREIGN KEY (""UnitRegionId"") REFERENCES ""UnitRegions"" (""Id"") ON DELETE CASCADE,
+                    CONSTRAINT ""FK_ChapterZones_CurriculumNodes_CurriculumNodeId"" FOREIGN KEY (""CurriculumNodeId"") REFERENCES ""CurriculumNodes"" (""Id"") ON DELETE SET NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_ChapterZones_SyncId"" ON ""ChapterZones"" (""SyncId"");
+                CREATE INDEX IF NOT EXISTS ""IX_ChapterZones_UnitRegionId_OrderIndex"" ON ""ChapterZones"" (""UnitRegionId"", ""OrderIndex"");
+
+                CREATE TABLE IF NOT EXISTS ""TopicOutposts"" (
+                    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_TopicOutposts"" PRIMARY KEY AUTOINCREMENT,
+                    ""SyncId"" TEXT NOT NULL,
+                    ""ChapterZoneId"" INTEGER NOT NULL,
+                    ""Name"" TEXT NOT NULL,
+                    ""Description"" TEXT NULL,
+                    ""OrderIndex"" INTEGER NOT NULL DEFAULT 0,
+                    ""EstimatedMinutes"" INTEGER NULL,
+                    ""CurriculumNodeId"" INTEGER NULL,
+                    ""CreatedAt"" TEXT NOT NULL,
+                    ""UpdatedAt"" TEXT NOT NULL,
+                    CONSTRAINT ""FK_TopicOutposts_ChapterZones_ChapterZoneId"" FOREIGN KEY (""ChapterZoneId"") REFERENCES ""ChapterZones"" (""Id"") ON DELETE CASCADE,
+                    CONSTRAINT ""FK_TopicOutposts_CurriculumNodes_CurriculumNodeId"" FOREIGN KEY (""CurriculumNodeId"") REFERENCES ""CurriculumNodes"" (""Id"") ON DELETE SET NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_TopicOutposts_SyncId"" ON ""TopicOutposts"" (""SyncId"");
+                CREATE INDEX IF NOT EXISTS ""IX_TopicOutposts_ChapterZoneId_OrderIndex"" ON ""TopicOutposts"" (""ChapterZoneId"", ""OrderIndex"");
+
+                CREATE TABLE IF NOT EXISTS ""Competencies"" (
+                    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_Competencies"" PRIMARY KEY AUTOINCREMENT,
+                    ""SyncId"" TEXT NOT NULL,
+                    ""Code"" TEXT NOT NULL,
+                    ""Name"" TEXT NOT NULL,
+                    ""Description"" TEXT NULL,
+                    ""TopicOutpostId"" INTEGER NOT NULL,
+                    ""DifficultyLevel"" INTEGER NOT NULL DEFAULT 1,
+                    ""IsExamPriority"" INTEGER NOT NULL DEFAULT 0,
+                    ""CreatedAt"" TEXT NOT NULL,
+                    ""UpdatedAt"" TEXT NOT NULL,
+                    CONSTRAINT ""FK_Competencies_TopicOutposts_TopicOutpostId"" FOREIGN KEY (""TopicOutpostId"") REFERENCES ""TopicOutposts"" (""Id"") ON DELETE CASCADE
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_Competencies_SyncId"" ON ""Competencies"" (""SyncId"");
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_Competencies_Code"" ON ""Competencies"" (""Code"");
+                CREATE INDEX IF NOT EXISTS ""IX_Competencies_TopicOutpostId_DifficultyLevel"" ON ""Competencies"" (""TopicOutpostId"", ""DifficultyLevel"");
+
+                CREATE TABLE IF NOT EXISTS ""WrittenWorkTaskCompetencies"" (
+                    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_WrittenWorkTaskCompetencies"" PRIMARY KEY AUTOINCREMENT,
+                    ""SyncId"" TEXT NOT NULL,
+                    ""WrittenWorkTaskId"" INTEGER NOT NULL,
+                    ""CompetencyId"" INTEGER NOT NULL,
+                    ""DifficultyLevel"" INTEGER NULL,
+                    ""IsPrimary"" INTEGER NOT NULL DEFAULT 0,
+                    ""UpdatedAt"" TEXT NOT NULL,
+                    CONSTRAINT ""FK_WrittenWorkTaskCompetencies_WrittenWorkTasks_WrittenWorkTaskId"" FOREIGN KEY (""WrittenWorkTaskId"") REFERENCES ""WrittenWorkTasks"" (""Id"") ON DELETE CASCADE,
+                    CONSTRAINT ""FK_WrittenWorkTaskCompetencies_Competencies_CompetencyId"" FOREIGN KEY (""CompetencyId"") REFERENCES ""Competencies"" (""Id"") ON DELETE CASCADE
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_WrittenWorkTaskCompetencies_SyncId"" ON ""WrittenWorkTaskCompetencies"" (""SyncId"");
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_WrittenWorkTaskCompetencies_WrittenWorkTaskId_CompetencyId"" ON ""WrittenWorkTaskCompetencies"" (""WrittenWorkTaskId"", ""CompetencyId"");
+
+                CREATE TABLE IF NOT EXISTS ""WorkTemplateTaskCompetencies"" (
+                    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_WorkTemplateTaskCompetencies"" PRIMARY KEY AUTOINCREMENT,
+                    ""SyncId"" TEXT NOT NULL,
+                    ""WorkTemplateTaskId"" INTEGER NOT NULL,
+                    ""CompetencyId"" INTEGER NOT NULL,
+                    ""DifficultyLevel"" INTEGER NULL,
+                    ""IsPrimary"" INTEGER NOT NULL DEFAULT 0,
+                    ""UpdatedAt"" TEXT NOT NULL,
+                    CONSTRAINT ""FK_WorkTemplateTaskCompetencies_WorkTemplateTasks_WorkTemplateTaskId"" FOREIGN KEY (""WorkTemplateTaskId"") REFERENCES ""WorkTemplateTasks"" (""Id"") ON DELETE CASCADE,
+                    CONSTRAINT ""FK_WorkTemplateTaskCompetencies_Competencies_CompetencyId"" FOREIGN KEY (""CompetencyId"") REFERENCES ""Competencies"" (""Id"") ON DELETE CASCADE
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_WorkTemplateTaskCompetencies_SyncId"" ON ""WorkTemplateTaskCompetencies"" (""SyncId"");
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_WorkTemplateTaskCompetencies_WorkTemplateTaskId_CompetencyId"" ON ""WorkTemplateTaskCompetencies"" (""WorkTemplateTaskId"", ""CompetencyId"");
+
+                CREATE TABLE IF NOT EXISTS ""PdfMaterials"" (
+                    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_PdfMaterials"" PRIMARY KEY AUTOINCREMENT,
+                    ""SyncId"" TEXT NOT NULL,
+                    ""Title"" TEXT NOT NULL,
+                    ""FileName"" TEXT NOT NULL,
+                    ""LocalFilePath"" TEXT NULL,
+                    ""CloudStorageUrl"" TEXT NULL,
+                    ""PageCount"" INTEGER NULL,
+                    ""UnitRegionId"" INTEGER NULL,
+                    ""ChapterZoneId"" INTEGER NULL,
+                    ""TopicOutpostId"" INTEGER NULL,
+                    ""CompetencyId"" INTEGER NULL,
+                    ""SchoolClassId"" INTEGER NULL,
+                    ""TopicFileId"" INTEGER NULL,
+                    ""IsPublished"" INTEGER NOT NULL DEFAULT 1,
+                    ""CreatedAt"" TEXT NOT NULL,
+                    ""UpdatedAt"" TEXT NOT NULL,
+                    CONSTRAINT ""FK_PdfMaterials_UnitRegions_UnitRegionId"" FOREIGN KEY (""UnitRegionId"") REFERENCES ""UnitRegions"" (""Id"") ON DELETE SET NULL,
+                    CONSTRAINT ""FK_PdfMaterials_ChapterZones_ChapterZoneId"" FOREIGN KEY (""ChapterZoneId"") REFERENCES ""ChapterZones"" (""Id"") ON DELETE SET NULL,
+                    CONSTRAINT ""FK_PdfMaterials_TopicOutposts_TopicOutpostId"" FOREIGN KEY (""TopicOutpostId"") REFERENCES ""TopicOutposts"" (""Id"") ON DELETE SET NULL,
+                    CONSTRAINT ""FK_PdfMaterials_Competencies_CompetencyId"" FOREIGN KEY (""CompetencyId"") REFERENCES ""Competencies"" (""Id"") ON DELETE SET NULL,
+                    CONSTRAINT ""FK_PdfMaterials_Classes_SchoolClassId"" FOREIGN KEY (""SchoolClassId"") REFERENCES ""Classes"" (""Id"") ON DELETE SET NULL,
+                    CONSTRAINT ""FK_PdfMaterials_TopicFiles_TopicFileId"" FOREIGN KEY (""TopicFileId"") REFERENCES ""TopicFiles"" (""Id"") ON DELETE SET NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_PdfMaterials_SyncId"" ON ""PdfMaterials"" (""SyncId"");
+                CREATE INDEX IF NOT EXISTS ""IX_PdfMaterials_SchoolClassId_UnitRegionId"" ON ""PdfMaterials"" (""SchoolClassId"", ""UnitRegionId"");
+
+                CREATE TABLE IF NOT EXISTS ""Missions"" (
+                    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_Missions"" PRIMARY KEY AUTOINCREMENT,
+                    ""SyncId"" TEXT NOT NULL,
+                    ""Title"" TEXT NOT NULL,
+                    ""Description"" TEXT NULL,
+                    ""MissionType"" INTEGER NOT NULL,
+                    ""DifficultyLevel"" INTEGER NOT NULL,
+                    ""TopicOutpostId"" INTEGER NOT NULL,
+                    ""CompetencyId"" INTEGER NOT NULL,
+                    ""PdfMaterialId"" INTEGER NULL,
+                    ""PageFrom"" INTEGER NULL,
+                    ""PageTo"" INTEGER NULL,
+                    ""IsOnExam"" INTEGER NOT NULL DEFAULT 0,
+                    ""OrderIndex"" INTEGER NOT NULL DEFAULT 0,
+                    ""IsPublished"" INTEGER NOT NULL DEFAULT 0,
+                    ""CreatedAt"" TEXT NOT NULL,
+                    ""UpdatedAt"" TEXT NOT NULL,
+                    CONSTRAINT ""FK_Missions_TopicOutposts_TopicOutpostId"" FOREIGN KEY (""TopicOutpostId"") REFERENCES ""TopicOutposts"" (""Id"") ON DELETE CASCADE,
+                    CONSTRAINT ""FK_Missions_Competencies_CompetencyId"" FOREIGN KEY (""CompetencyId"") REFERENCES ""Competencies"" (""Id"") ON DELETE RESTRICT,
+                    CONSTRAINT ""FK_Missions_PdfMaterials_PdfMaterialId"" FOREIGN KEY (""PdfMaterialId"") REFERENCES ""PdfMaterials"" (""Id"") ON DELETE SET NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_Missions_SyncId"" ON ""Missions"" (""SyncId"");
+                CREATE INDEX IF NOT EXISTS ""IX_Missions_TopicOutpostId_OrderIndex"" ON ""Missions"" (""TopicOutpostId"", ""OrderIndex"");
+                CREATE INDEX IF NOT EXISTS ""IX_Missions_CompetencyId_DifficultyLevel"" ON ""Missions"" (""CompetencyId"", ""DifficultyLevel"");
+
+                CREATE TABLE IF NOT EXISTS ""MissionTasks"" (
+                    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_MissionTasks"" PRIMARY KEY AUTOINCREMENT,
+                    ""SyncId"" TEXT NOT NULL,
+                    ""MissionId"" INTEGER NOT NULL,
+                    ""OrderIndex"" INTEGER NOT NULL DEFAULT 0,
+                    ""TaskFormat"" INTEGER NOT NULL,
+                    ""Prompt"" TEXT NOT NULL,
+                    ""PdfTaskReference"" TEXT NULL,
+                    ""ExpectedAnswer"" TEXT NULL,
+                    ""NumericTolerance"" REAL NULL,
+                    ""PayloadJson"" TEXT NULL,
+                    ""HintLevel1_Direction"" TEXT NULL,
+                    ""HintLevel2_FormulaOrStep"" TEXT NULL,
+                    ""HintLevel3_WorkedExample"" TEXT NULL,
+                    ""MaxPoints"" REAL NOT NULL DEFAULT 1.0,
+                    ""CreatedAt"" TEXT NOT NULL,
+                    ""UpdatedAt"" TEXT NOT NULL,
+                    CONSTRAINT ""FK_MissionTasks_Missions_MissionId"" FOREIGN KEY (""MissionId"") REFERENCES ""Missions"" (""Id"") ON DELETE CASCADE
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_MissionTasks_SyncId"" ON ""MissionTasks"" (""SyncId"");
+                CREATE INDEX IF NOT EXISTS ""IX_MissionTasks_MissionId_OrderIndex"" ON ""MissionTasks"" (""MissionId"", ""OrderIndex"");
+
+                CREATE TABLE IF NOT EXISTS ""StudentCompetencyStates"" (
+                    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_StudentCompetencyStates"" PRIMARY KEY AUTOINCREMENT,
+                    ""SyncId"" TEXT NOT NULL,
+                    ""StudentId"" INTEGER NOT NULL,
+                    ""CompetencyId"" INTEGER NOT NULL,
+                    ""Stage"" INTEGER NOT NULL DEFAULT 0,
+                    ""HighestMedal"" INTEGER NOT NULL DEFAULT 0,
+                    ""IndependenceScore"" REAL NOT NULL DEFAULT 0.0,
+                    ""LastPracticedAt"" TEXT NULL,
+                    ""NextReviewAt"" TEXT NULL,
+                    ""IsFrozen"" INTEGER NOT NULL DEFAULT 0,
+                    ""FrozenAt"" TEXT NULL,
+                    ""UpdatedAt"" TEXT NOT NULL,
+                    CONSTRAINT ""FK_StudentCompetencyStates_Students_StudentId"" FOREIGN KEY (""StudentId"") REFERENCES ""Students"" (""Id"") ON DELETE CASCADE,
+                    CONSTRAINT ""FK_StudentCompetencyStates_Competencies_CompetencyId"" FOREIGN KEY (""CompetencyId"") REFERENCES ""Competencies"" (""Id"") ON DELETE CASCADE
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_StudentCompetencyStates_SyncId"" ON ""StudentCompetencyStates"" (""SyncId"");
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_StudentCompetencyStates_StudentId_CompetencyId"" ON ""StudentCompetencyStates"" (""StudentId"", ""CompetencyId"");
+                CREATE INDEX IF NOT EXISTS ""IX_StudentCompetencyStates_StudentId_NextReviewAt"" ON ""StudentCompetencyStates"" (""StudentId"", ""NextReviewAt"");
+
+                CREATE TABLE IF NOT EXISTS ""StudentTaskAttempts"" (
+                    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_StudentTaskAttempts"" PRIMARY KEY AUTOINCREMENT,
+                    ""SyncId"" TEXT NOT NULL,
+                    ""StudentId"" INTEGER NOT NULL,
+                    ""MissionId"" INTEGER NOT NULL,
+                    ""MissionTaskId"" INTEGER NOT NULL,
+                    ""AttemptNumber"" INTEGER NOT NULL DEFAULT 1,
+                    ""SubmittedAnswerJson"" TEXT NULL,
+                    ""IsCorrect"" INTEGER NOT NULL DEFAULT 0,
+                    ""Score"" REAL NOT NULL DEFAULT 0.0,
+                    ""LanternLevelUsed"" INTEGER NOT NULL DEFAULT 0,
+                    ""TriggeredErrorTag"" TEXT NULL,
+                    ""DurationSeconds"" INTEGER NOT NULL DEFAULT 0,
+                    ""AttemptedAt"" TEXT NOT NULL,
+                    ""UpdatedAt"" TEXT NOT NULL,
+                    CONSTRAINT ""FK_StudentTaskAttempts_Students_StudentId"" FOREIGN KEY (""StudentId"") REFERENCES ""Students"" (""Id"") ON DELETE CASCADE,
+                    CONSTRAINT ""FK_StudentTaskAttempts_Missions_MissionId"" FOREIGN KEY (""MissionId"") REFERENCES ""Missions"" (""Id"") ON DELETE CASCADE,
+                    CONSTRAINT ""FK_StudentTaskAttempts_MissionTasks_MissionTaskId"" FOREIGN KEY (""MissionTaskId"") REFERENCES ""MissionTasks"" (""Id"") ON DELETE CASCADE
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_StudentTaskAttempts_SyncId"" ON ""StudentTaskAttempts"" (""SyncId"");
+                CREATE INDEX IF NOT EXISTS ""IX_StudentTaskAttempts_StudentId_MissionId_AttemptedAt"" ON ""StudentTaskAttempts"" (""StudentId"", ""MissionId"", ""AttemptedAt"");
+                CREATE INDEX IF NOT EXISTS ""IX_StudentTaskAttempts_TriggeredErrorTag"" ON ""StudentTaskAttempts"" (""TriggeredErrorTag"");
+
+                CREATE TABLE IF NOT EXISTS ""ClassRankingSettings"" (
+                    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_ClassRankingSettings"" PRIMARY KEY AUTOINCREMENT,
+                    ""SyncId"" TEXT NOT NULL,
+                    ""SchoolClassId"" INTEGER NOT NULL,
+                    ""AllowedPrivacyMode"" INTEGER NOT NULL DEFAULT 1,
+                    ""IsRankingEnabled"" INTEGER NOT NULL DEFAULT 1,
+                    ""UpdatedAt"" TEXT NOT NULL,
+                    CONSTRAINT ""FK_ClassRankingSettings_Classes_SchoolClassId"" FOREIGN KEY (""SchoolClassId"") REFERENCES ""Classes"" (""Id"") ON DELETE CASCADE
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_ClassRankingSettings_SyncId"" ON ""ClassRankingSettings"" (""SyncId"");
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_ClassRankingSettings_SchoolClassId"" ON ""ClassRankingSettings"" (""SchoolClassId"");
+
+                CREATE TABLE IF NOT EXISTS ""StudentRankingSettings"" (
+                    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_StudentRankingSettings"" PRIMARY KEY AUTOINCREMENT,
+                    ""SyncId"" TEXT NOT NULL,
+                    ""StudentId"" INTEGER NOT NULL,
+                    ""PrivacyMode"" INTEGER NOT NULL DEFAULT 0,
+                    ""DisplayAlias"" TEXT NULL,
+                    ""OptInConsentAt"" TEXT NULL,
+                    ""UpdatedAt"" TEXT NOT NULL,
+                    CONSTRAINT ""FK_StudentRankingSettings_Students_StudentId"" FOREIGN KEY (""StudentId"") REFERENCES ""Students"" (""Id"") ON DELETE CASCADE
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_StudentRankingSettings_SyncId"" ON ""StudentRankingSettings"" (""SyncId"");
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_StudentRankingSettings_StudentId"" ON ""StudentRankingSettings"" (""StudentId"");
+
+                CREATE TABLE IF NOT EXISTS ""WeeklyProgressSnapshots"" (
+                    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_WeeklyProgressSnapshots"" PRIMARY KEY AUTOINCREMENT,
+                    ""SyncId"" TEXT NOT NULL,
+                    ""StudentId"" INTEGER NOT NULL,
+                    ""SchoolClassId"" INTEGER NOT NULL,
+                    ""WeekStartDate"" TEXT NOT NULL,
+                    ""MissionsCompletedCount"" INTEGER NOT NULL DEFAULT 0,
+                    ""TasksSolvedCount"" INTEGER NOT NULL DEFAULT 0,
+                    ""CompetenciesMasteredCount"" INTEGER NOT NULL DEFAULT 0,
+                    ""AverageIndependenceScore"" REAL NOT NULL DEFAULT 0.0,
+                    ""TotalPracticeSeconds"" INTEGER NOT NULL DEFAULT 0,
+                    ""WeeklyPoints"" REAL NOT NULL DEFAULT 0.0,
+                    ""BronzeMedalsCount"" INTEGER NOT NULL DEFAULT 0,
+                    ""SilverMedalsCount"" INTEGER NOT NULL DEFAULT 0,
+                    ""GoldMedalsCount"" INTEGER NOT NULL DEFAULT 0,
+                    ""CreatedAt"" TEXT NOT NULL,
+                    ""UpdatedAt"" TEXT NOT NULL,
+                    CONSTRAINT ""FK_WeeklyProgressSnapshots_Students_StudentId"" FOREIGN KEY (""StudentId"") REFERENCES ""Students"" (""Id"") ON DELETE CASCADE,
+                    CONSTRAINT ""FK_WeeklyProgressSnapshots_Classes_SchoolClassId"" FOREIGN KEY (""SchoolClassId"") REFERENCES ""Classes"" (""Id"") ON DELETE CASCADE
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_WeeklyProgressSnapshots_SyncId"" ON ""WeeklyProgressSnapshots"" (""SyncId"");
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_WeeklyProgressSnapshots_StudentId_WeekStartDate"" ON ""WeeklyProgressSnapshots"" (""StudentId"", ""WeekStartDate"");
+                CREATE INDEX IF NOT EXISTS ""IX_WeeklyProgressSnapshots_SchoolClassId_WeekStartDate"" ON ""WeeklyProgressSnapshots"" (""SchoolClassId"", ""WeekStartDate"");
+            ");
+
+            // Etap 2: nowe kolumny w istniejących tabelach Atlasu (idempotentnie)
+            try { _dbContext.Database.ExecuteSqlRaw("ALTER TABLE \"UnitRegions\" ADD COLUMN \"EnforceLinearOrder\" INTEGER NOT NULL DEFAULT 0;"); } catch { }
+            try { _dbContext.Database.ExecuteSqlRaw("ALTER TABLE \"ChapterZones\" ADD COLUMN \"EnforceLinearOrder\" INTEGER NOT NULL DEFAULT 0;"); } catch { }
+            try { _dbContext.Database.ExecuteSqlRaw("ALTER TABLE \"MissionTasks\" ADD COLUMN \"MicroCheckJson\" TEXT NULL;"); } catch { }
+            try { _dbContext.Database.ExecuteSqlRaw("ALTER TABLE \"StudentTaskAttempts\" ADD COLUMN \"AppBlurCount\" INTEGER NOT NULL DEFAULT 0;"); } catch { }
+            try { _dbContext.Database.ExecuteSqlRaw("ALTER TABLE \"StudentTaskAttempts\" ADD COLUMN \"MicroCheckPassed\" INTEGER NULL;"); } catch { }
+            try { _dbContext.Database.ExecuteSqlRaw("ALTER TABLE \"StudentTaskAttempts\" ADD COLUMN \"PaceAnomalyFlag\" INTEGER NOT NULL DEFAULT 0;"); } catch { }
+
+            // Etap 2: 6 nowych tabel (wyjątki ścieżki, Żar, Bestiariusz, Margines, Rekonesans, Telemetria Anty-AI)
+            _dbContext.Database.ExecuteSqlRaw(@"
+                CREATE TABLE IF NOT EXISTS ""StudentPathOverrides"" (
+                    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_StudentPathOverrides"" PRIMARY KEY AUTOINCREMENT,
+                    ""SyncId"" TEXT NOT NULL,
+                    ""StudentId"" INTEGER NOT NULL,
+                    ""UnitRegionId"" INTEGER NULL,
+                    ""ChapterZoneId"" INTEGER NULL,
+                    ""BypassLinearOrder"" INTEGER NOT NULL DEFAULT 1,
+                    ""Reason"" TEXT NULL,
+                    ""UpdatedAt"" TEXT NOT NULL,
+                    CONSTRAINT ""FK_StudentPathOverrides_Students_StudentId"" FOREIGN KEY (""StudentId"") REFERENCES ""Students"" (""Id"") ON DELETE CASCADE,
+                    CONSTRAINT ""FK_StudentPathOverrides_UnitRegions_UnitRegionId"" FOREIGN KEY (""UnitRegionId"") REFERENCES ""UnitRegions"" (""Id"") ON DELETE SET NULL,
+                    CONSTRAINT ""FK_StudentPathOverrides_ChapterZones_ChapterZoneId"" FOREIGN KEY (""ChapterZoneId"") REFERENCES ""ChapterZones"" (""Id"") ON DELETE SET NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_StudentPathOverrides_SyncId"" ON ""StudentPathOverrides"" (""SyncId"");
+                CREATE INDEX IF NOT EXISTS ""IX_StudentPathOverrides_StudentId_UnitRegionId_ChapterZoneId"" ON ""StudentPathOverrides"" (""StudentId"", ""UnitRegionId"", ""ChapterZoneId"");
+
+                CREATE TABLE IF NOT EXISTS ""StudentEmbers"" (
+                    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_StudentEmbers"" PRIMARY KEY AUTOINCREMENT,
+                    ""SyncId"" TEXT NOT NULL,
+                    ""StudentId"" INTEGER NOT NULL,
+                    ""EmberLevel"" INTEGER NOT NULL DEFAULT 0,
+                    ""LastHonestSessionAt"" TEXT NULL,
+                    ""ActiveDaysCount"" INTEGER NOT NULL DEFAULT 0,
+                    ""UpdatedAt"" TEXT NOT NULL,
+                    CONSTRAINT ""FK_StudentEmbers_Students_StudentId"" FOREIGN KEY (""StudentId"") REFERENCES ""Students"" (""Id"") ON DELETE CASCADE
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_StudentEmbers_SyncId"" ON ""StudentEmbers"" (""SyncId"");
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_StudentEmbers_StudentId"" ON ""StudentEmbers"" (""StudentId"");
+
+                CREATE TABLE IF NOT EXISTS ""StudentErrorTraps"" (
+                    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_StudentErrorTraps"" PRIMARY KEY AUTOINCREMENT,
+                    ""SyncId"" TEXT NOT NULL,
+                    ""StudentId"" INTEGER NOT NULL,
+                    ""ErrorTag"" TEXT NOT NULL,
+                    ""DisplayLabel"" TEXT NOT NULL,
+                    ""CompetencyId"" INTEGER NULL,
+                    ""OccurrencesCount"" INTEGER NOT NULL DEFAULT 1,
+                    ""TamingStreak"" INTEGER NOT NULL DEFAULT 0,
+                    ""IsTamed"" INTEGER NOT NULL DEFAULT 0,
+                    ""LastTriggeredAt"" TEXT NOT NULL,
+                    ""LastTamedAttemptAt"" TEXT NULL,
+                    ""UpdatedAt"" TEXT NOT NULL,
+                    CONSTRAINT ""FK_StudentErrorTraps_Students_StudentId"" FOREIGN KEY (""StudentId"") REFERENCES ""Students"" (""Id"") ON DELETE CASCADE,
+                    CONSTRAINT ""FK_StudentErrorTraps_Competencies_CompetencyId"" FOREIGN KEY (""CompetencyId"") REFERENCES ""Competencies"" (""Id"") ON DELETE SET NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_StudentErrorTraps_SyncId"" ON ""StudentErrorTraps"" (""SyncId"");
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_StudentErrorTraps_StudentId_ErrorTag"" ON ""StudentErrorTraps"" (""StudentId"", ""ErrorTag"");
+
+                CREATE TABLE IF NOT EXISTS ""PdfMarginPins"" (
+                    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_PdfMarginPins"" PRIMARY KEY AUTOINCREMENT,
+                    ""SyncId"" TEXT NOT NULL,
+                    ""PdfMaterialId"" INTEGER NOT NULL,
+                    ""SchoolClassId"" INTEGER NULL,
+                    ""StudentAnonHash"" TEXT NOT NULL,
+                    ""PageNumber"" INTEGER NOT NULL DEFAULT 1,
+                    ""XPercent"" REAL NOT NULL,
+                    ""YPercent"" REAL NOT NULL,
+                    ""ParagraphAnchor"" TEXT NULL,
+                    ""NoteCategory"" INTEGER NOT NULL DEFAULT 0,
+                    ""CreatedAt"" TEXT NOT NULL,
+                    ""UpdatedAt"" TEXT NOT NULL,
+                    CONSTRAINT ""FK_PdfMarginPins_PdfMaterials_PdfMaterialId"" FOREIGN KEY (""PdfMaterialId"") REFERENCES ""PdfMaterials"" (""Id"") ON DELETE CASCADE,
+                    CONSTRAINT ""FK_PdfMarginPins_Classes_SchoolClassId"" FOREIGN KEY (""SchoolClassId"") REFERENCES ""Classes"" (""Id"") ON DELETE SET NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_PdfMarginPins_SyncId"" ON ""PdfMarginPins"" (""SyncId"");
+                CREATE INDEX IF NOT EXISTS ""IX_PdfMarginPins_PdfMaterialId_PageNumber"" ON ""PdfMarginPins"" (""PdfMaterialId"", ""PageNumber"");
+                CREATE INDEX IF NOT EXISTS ""IX_PdfMarginPins_PdfMaterialId_StudentAnonHash_PageNumber"" ON ""PdfMarginPins"" (""PdfMaterialId"", ""StudentAnonHash"", ""PageNumber"");
+
+                CREATE TABLE IF NOT EXISTS ""RetakeRecons"" (
+                    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_RetakeRecons"" PRIMARY KEY AUTOINCREMENT,
+                    ""SyncId"" TEXT NOT NULL,
+                    ""StudentId"" INTEGER NOT NULL,
+                    ""WrittenWorkId"" INTEGER NOT NULL,
+                    ""WeakCompetenciesJson"" TEXT NOT NULL DEFAULT '[]',
+                    ""Status"" INTEGER NOT NULL DEFAULT 0,
+                    ""CompletedMissionsCount"" INTEGER NOT NULL DEFAULT 0,
+                    ""RequiredMissionsCount"" INTEGER NOT NULL DEFAULT 0,
+                    ""CreatedAt"" TEXT NOT NULL,
+                    ""UpdatedAt"" TEXT NOT NULL,
+                    CONSTRAINT ""FK_RetakeRecons_Students_StudentId"" FOREIGN KEY (""StudentId"") REFERENCES ""Students"" (""Id"") ON DELETE CASCADE,
+                    CONSTRAINT ""FK_RetakeRecons_WrittenWorks_WrittenWorkId"" FOREIGN KEY (""WrittenWorkId"") REFERENCES ""WrittenWorks"" (""Id"") ON DELETE CASCADE
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_RetakeRecons_SyncId"" ON ""RetakeRecons"" (""SyncId"");
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_RetakeRecons_StudentId_WrittenWorkId"" ON ""RetakeRecons"" (""StudentId"", ""WrittenWorkId"");
+                CREATE INDEX IF NOT EXISTS ""IX_RetakeRecons_Status"" ON ""RetakeRecons"" (""Status"");
+
+                CREATE TABLE IF NOT EXISTS ""StudentTelemetryFlags"" (
+                    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_StudentTelemetryFlags"" PRIMARY KEY AUTOINCREMENT,
+                    ""SyncId"" TEXT NOT NULL,
+                    ""StudentId"" INTEGER NOT NULL,
+                    ""MissionId"" INTEGER NULL,
+                    ""WrittenWorkId"" INTEGER NULL,
+                    ""FlagType"" INTEGER NOT NULL,
+                    ""Severity"" INTEGER NOT NULL DEFAULT 1,
+                    ""DetailsJson"" TEXT NULL,
+                    ""IsReviewedByTeacher"" INTEGER NOT NULL DEFAULT 0,
+                    ""DetectedAt"" TEXT NOT NULL,
+                    ""UpdatedAt"" TEXT NOT NULL,
+                    CONSTRAINT ""FK_StudentTelemetryFlags_Students_StudentId"" FOREIGN KEY (""StudentId"") REFERENCES ""Students"" (""Id"") ON DELETE CASCADE,
+                    CONSTRAINT ""FK_StudentTelemetryFlags_Missions_MissionId"" FOREIGN KEY (""MissionId"") REFERENCES ""Missions"" (""Id"") ON DELETE SET NULL,
+                    CONSTRAINT ""FK_StudentTelemetryFlags_WrittenWorks_WrittenWorkId"" FOREIGN KEY (""WrittenWorkId"") REFERENCES ""WrittenWorks"" (""Id"") ON DELETE SET NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_StudentTelemetryFlags_SyncId"" ON ""StudentTelemetryFlags"" (""SyncId"");
+                CREATE INDEX IF NOT EXISTS ""IX_StudentTelemetryFlags_StudentId_IsReviewedByTeacher_DetectedAt"" ON ""StudentTelemetryFlags"" (""StudentId"", ""IsReviewedByTeacher"", ""DetectedAt"");
+
+                CREATE TABLE IF NOT EXISTS ""ArenaSessions"" (
+                    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_ArenaSessions"" PRIMARY KEY AUTOINCREMENT,
+                    ""SyncId"" TEXT NOT NULL,
+                    ""StudentId"" INTEGER NOT NULL,
+                    ""UnitRegionId"" INTEGER NOT NULL,
+                    ""ChapterZoneId"" INTEGER NULL,
+                    ""Mode"" INTEGER NOT NULL DEFAULT 1,
+                    ""TimerEnabled"" INTEGER NOT NULL DEFAULT 0,
+                    ""TimeLimitSeconds"" INTEGER NULL,
+                    ""DurationSeconds"" INTEGER NOT NULL DEFAULT 0,
+                    ""TotalTasks"" INTEGER NOT NULL DEFAULT 0,
+                    ""CorrectTasks"" INTEGER NOT NULL DEFAULT 0,
+                    ""ScorePercent"" REAL NOT NULL DEFAULT 0.0,
+                    ""IndependenceScore"" REAL NOT NULL DEFAULT 0.0,
+                    ""BreakdownJson"" TEXT NOT NULL DEFAULT '{{}}',
+                    ""IsFrozenPractice"" INTEGER NOT NULL DEFAULT 0,
+                    ""CompletedAt"" TEXT NOT NULL,
+                    ""UpdatedAt"" TEXT NOT NULL,
+                    CONSTRAINT ""FK_ArenaSessions_Students_StudentId"" FOREIGN KEY (""StudentId"") REFERENCES ""Students"" (""Id"") ON DELETE CASCADE,
+                    CONSTRAINT ""FK_ArenaSessions_UnitRegions_UnitRegionId"" FOREIGN KEY (""UnitRegionId"") REFERENCES ""UnitRegions"" (""Id"") ON DELETE CASCADE,
+                    CONSTRAINT ""FK_ArenaSessions_ChapterZones_ChapterZoneId"" FOREIGN KEY (""ChapterZoneId"") REFERENCES ""ChapterZones"" (""Id"") ON DELETE SET NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_ArenaSessions_SyncId"" ON ""ArenaSessions"" (""SyncId"");
+                CREATE INDEX IF NOT EXISTS ""IX_ArenaSessions_StudentId_UnitRegionId_CompletedAt"" ON ""ArenaSessions"" (""StudentId"", ""UnitRegionId"", ""CompletedAt"");
+
+                CREATE TABLE IF NOT EXISTS ""ClassExpeditions"" (
+                    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_ClassExpeditions"" PRIMARY KEY AUTOINCREMENT,
+                    ""SyncId"" TEXT NOT NULL,
+                    ""SchoolClassId"" INTEGER NOT NULL,
+                    ""UnitRegionId"" INTEGER NOT NULL,
+                    ""Title"" TEXT NOT NULL,
+                    ""TargetPercent"" INTEGER NOT NULL DEFAULT 80,
+                    ""DeadlineAt"" TEXT NULL,
+                    ""IsEnabled"" INTEGER NOT NULL DEFAULT 1,
+                    ""RewardBadgeLabel"" TEXT NULL,
+                    ""UpdatedAt"" TEXT NOT NULL,
+                    CONSTRAINT ""FK_ClassExpeditions_Classes_SchoolClassId"" FOREIGN KEY (""SchoolClassId"") REFERENCES ""Classes"" (""Id"") ON DELETE CASCADE,
+                    CONSTRAINT ""FK_ClassExpeditions_UnitRegions_UnitRegionId"" FOREIGN KEY (""UnitRegionId"") REFERENCES ""UnitRegions"" (""Id"") ON DELETE CASCADE
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_ClassExpeditions_SyncId"" ON ""ClassExpeditions"" (""SyncId"");
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_ClassExpeditions_SchoolClassId_UnitRegionId"" ON ""ClassExpeditions"" (""SchoolClassId"", ""UnitRegionId"");
+            ");
         }
 
         // --- ZAKTUALIZOWANA LOGIKA ROZKŁADU MATERIAŁU ---
@@ -564,7 +996,12 @@ namespace GradebookApp.Services
             if (tracked != null) { _dbContext.Classes.Remove(tracked); _dbContext.SaveChanges(); }
         }
 
-        public List<WorkTemplate> GetAllTemplates() => _dbContext.WorkTemplates.Include(t => t.Tasks).ToList();
+        public List<WorkTemplate> GetAllTemplates() =>
+            _dbContext.WorkTemplates
+                .Include(t => t.Tasks)
+                    .ThenInclude(tt => tt.TaskCompetencies)
+                        .ThenInclude(tc => tc.Competency)
+                .ToList();
         
         public void AddTemplate(WorkTemplate template)
         {
@@ -880,19 +1317,72 @@ namespace GradebookApp.Services
 
         public void DeletePlannedRetake(int retakeId)
         {
-            var retake = _dbContext.PlannedRetakes.Include(r => r.Attendees).FirstOrDefault(r => r.Id == retakeId);
+            var retake = _dbContext.PlannedRetakes
+                .Include(r => r.Attendees).ThenInclude(a => a.Student)
+                .Include(r => r.WrittenWork).ThenInclude(w => w.SchoolClass)
+                .FirstOrDefault(r => r.Id == retakeId);
             if (retake != null) 
             { 
+                long workId = retake.WrittenWorkId;
+                string? className = retake.WrittenWork?.SchoolClass?.Name;
+                string workTitle = retake.WrittenWork?.Title ?? "poprawy";
+                var jNums = retake.Attendees
+                    .Where(a => a.Student != null)
+                    .Select(a => a.Student.JournalNumber)
+                    .ToList();
+
                 _dbContext.PlannedRetakeStudents.RemoveRange(retake.Attendees);
                 _dbContext.PlannedRetakes.Remove(retake); 
                 _dbContext.SaveChanges(); 
+
+                // Natychmiastowe usunięcie zaplanowanych terminów z chmury Supabase
+                if (!string.IsNullOrEmpty(className) && jNums.Any())
+                {
+                    try
+                    {
+                        var syncService = new CloudSyncService();
+                        if (syncService.IsConfigured)
+                        {
+                            _ = System.Threading.Tasks.Task.Run(() => syncService.CancelOrDeleteRetakeSignupsInCloudAsync(workId, className, jNums, workTitle));
+                        }
+                    }
+                    catch { }
+                }
             }
         }
 
         public void RemoveStudentFromRetake(int retakeId, int studentId)
         {
+            var retake = _dbContext.PlannedRetakes
+                .Include(r => r.WrittenWork).ThenInclude(w => w.SchoolClass)
+                .FirstOrDefault(r => r.Id == retakeId);
             var attendee = _dbContext.PlannedRetakeStudents.FirstOrDefault(a => a.PlannedRetakeId == retakeId && a.StudentId == studentId);
-            if (attendee != null) { _dbContext.PlannedRetakeStudents.Remove(attendee); _dbContext.SaveChanges(); }
+            var student = _dbContext.Students.Find(studentId);
+
+            if (attendee != null) 
+            { 
+                _dbContext.PlannedRetakeStudents.Remove(attendee); 
+                _dbContext.SaveChanges(); 
+
+                // Usunięcie zgłoszenia tego konkretnego ucznia z chmury Supabase
+                if (retake?.WrittenWork?.SchoolClass != null && student != null)
+                {
+                    try
+                    {
+                        var syncService = new CloudSyncService();
+                        if (syncService.IsConfigured)
+                        {
+                            _ = System.Threading.Tasks.Task.Run(() => syncService.CancelOrDeleteRetakeSignupsInCloudAsync(
+                                retake.WrittenWorkId,
+                                retake.WrittenWork.SchoolClass.Name,
+                                new List<int> { student.JournalNumber },
+                                retake.WrittenWork.Title ?? "poprawy"
+                            ));
+                        }
+                    }
+                    catch { }
+                }
+            }
         }
 
         public List<RetakeStudentDetailViewModel> GetRetakeStudentDetails(int workId, List<int> attendeeIds)
@@ -929,7 +1419,11 @@ namespace GradebookApp.Services
         public WrittenWork? GetWorkByIdWithTasks(int workId)
         {
             _dbContext.ChangeTracker.Clear();
-            return _dbContext.WrittenWorks.Include(w => w.Tasks).FirstOrDefault(w => w.Id == workId);
+            return _dbContext.WrittenWorks
+                .Include(w => w.Tasks)
+                    .ThenInclude(t => t.TaskCompetencies)
+                        .ThenInclude(tc => tc.Competency)
+                .FirstOrDefault(w => w.Id == workId);
         }
 
         public void UpdateWorkAndTasks(WrittenWork work, List<WrittenWorkTask> generatedTasks, string newTitle, double maxPoints, string type, bool hasGroups, DateTime? dateWritten, DateTime? dateEntered)

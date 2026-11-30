@@ -80,6 +80,7 @@ namespace GradebookApp
             ClassComboBox.ItemsSource = allClasses;
 
             LoadLessonTimes();
+            DefaultRoomTextBox.Text = Services.AppConfig.Settings.DefaultRoom ?? "";
 
             if (_editRetakeId.HasValue)
             {
@@ -236,11 +237,6 @@ namespace GradebookApp
                 MessageBox.Show("Wybierz datę poprawy z kalendarza.", "Ajajajaj! Błąd...", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
-            if (SelectedStudents.Count == 0)
-            {
-                MessageBox.Show("Wybierz przynajmniej jednego ucznia.", "Ajajajaj! Błąd...", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
 
             string timeStr = SelectedTime;
             if (string.IsNullOrWhiteSpace(timeStr))
@@ -279,27 +275,59 @@ namespace GradebookApp
             }
 
             _dbContext.SaveChanges();
+            SaveDefaultRoomIfChanged();
 
-            // Automatyczna synchronizacja zatwierdzenia poprawy do chmury (powiadomienie dla ucznia)
+            // Automatyczna synchronizacja zatwierdzenia poprawy do chmury (tylko gdy przypisano uczniów)
             try
             {
-                var syncService = new Services.CloudSyncService();
-                if (syncService.IsConfigured && selectedWork.SchoolClass != null)
+                var jNums = SelectedStudents.Select(s => s.JournalNumber).ToList();
+                if (jNums.Any())
                 {
-                    var jNums = SelectedStudents.Select(s => s.JournalNumber).ToList();
-                    string confirmedDate = retake.Date.ToString("yyyy-MM-dd");
-                    _ = System.Threading.Tasks.Task.Run(() => syncService.ConfirmRetakeForStudentsAsync(
-                        retake.WrittenWorkId,
-                        selectedWork.SchoolClass.Name,
-                        jNums,
-                        confirmedDate,
-                        retake.Time
-                    ));
+                    var syncService = new Services.CloudSyncService();
+                    string? className = selectedWork.SchoolClass?.Name ?? (ClassComboBox.SelectedItem as SchoolClass)?.Name;
+                    if (syncService.IsConfigured && !string.IsNullOrEmpty(className))
+                    {
+                        string confirmedDate = retake.Date.ToString("yyyy-MM-dd");
+                        string workTitle = selectedWork.Title ?? "poprawy";
+                        _ = System.Threading.Tasks.Task.Run(() => syncService.ConfirmRetakeForStudentsAsync(
+                            retake.WrittenWorkId,
+                            className,
+                            jNums,
+                            confirmedDate,
+                            retake.Time,
+                            workTitle
+                        ));
+                    }
                 }
             }
             catch { }
 
             DialogResult = true;
+        }
+
+        private void DefaultRoomTextBox_LostFocus(object sender, RoutedEventArgs e)
+        {
+            SaveDefaultRoomIfChanged();
+        }
+
+        private void SaveDefaultRoomIfChanged()
+        {
+            if (DefaultRoomTextBox == null) return;
+            var newRoom = DefaultRoomTextBox.Text.Trim();
+            if (Services.AppConfig.Settings.DefaultRoom != newRoom)
+            {
+                Services.AppConfig.Settings.DefaultRoom = newRoom;
+                Services.AppConfig.SaveSettings(Services.AppConfig.Settings);
+                _ = System.Threading.Tasks.Task.Run(async () =>
+                {
+                    try
+                    {
+                        var sync = new Services.CloudSyncService();
+                        if (sync.IsConfigured) await sync.SyncTeacherScheduleToCloudAsync();
+                    }
+                    catch { }
+                });
+            }
         }
 
         private void Cancel_Click(object sender, RoutedEventArgs e)

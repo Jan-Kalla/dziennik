@@ -99,14 +99,29 @@
             </Setter>
         </Style>
 
-        <!-- Naprawa białej poziomej linii oddzielającej opcje (Separator) -->
+        <!-- Naprawa poziomej linii oddzielającej opcje (Separator) -->
         <Style TargetType="Separator">
             <Setter Property="Background" Value="#434346"/>
             <Setter Property="Margin" Value="0,3,0,3"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Separator">
-                        <Rectangle Height="1" Fill="{TemplateBinding Background}"/>
+                        <Border Height="1" Background="{TemplateBinding Background}" HorizontalAlignment="Stretch" SnapsToDevicePixels="True"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Separator wewnątrz ContextMenu / MenuItem (usuwa domyślny lewy margines 30px) -->
+        <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
+            <Setter Property="Background" Value="#434346"/>
+            <Setter Property="Margin" Value="0,3,0,3"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Separator">
+                        <Border Height="1" Background="{TemplateBinding Background}" HorizontalAlignment="Stretch" SnapsToDevicePixels="True"/>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>

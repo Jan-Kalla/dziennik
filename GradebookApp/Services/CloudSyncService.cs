@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Supabase;
@@ -204,9 +207,223 @@ namespace GradebookApp.Services
                 System.Diagnostics.Debug.WriteLine($"[CloudSync] Ostrzeżenie przy syncu planu lekcji: {ex.Message}");
             }
 
+            // 6. Synchronizacja statusów i terminów prac uczniów (które prace uczeń może pisać/poprawiać i do kiedy)
+            try
+            {
+                await SyncStudentWorkEligibilitiesToCloudAsync();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[CloudSync] Ostrzeżenie przy syncu statusów prac uczniów: {ex.Message}");
+            }
+
+            // 7. Usunięcie z chmury zgłoszeń do terminów poprawek, które nauczyciel usunął z terminarza
+            try
+            {
+                await CleanOrphanConfirmedRetakesAsync();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[CloudSync] Ostrzeżenie przy czyszczeniu usuniętych poprawek: {ex.Message}");
+            }
+
+            // 8. Dwukierunkowa synchronizacja modułu "Kartografia Wiedzy / Atlas" (katalog, tagi M:N, postęp i RODO)
+            try
+            {
+                var atlasSummary = await SyncAtlasWithCloudAsync();
+                System.Diagnostics.Debug.WriteLine($"[CloudSync] {atlasSummary}");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[CloudSync] Ostrzeżenie przy syncu Atlasu: {ex.Message}");
+            }
+
             return hasChanges 
-                ? "Wykryto zmiany i zsynchronizowano pomyślnie z chmurą (prace oraz plan tygodniowy)!" 
-                : "Chmura jest już aktualna. Plan tygodniowy został odświeżony w chmurze!";
+                ? "Wykryto zmiany i zsynchronizowano pomyślnie z chmurą (prace, plan tygodniowy, terminy poprawek, zgłoszenia i Atlas)!" 
+                : "Chmura jest już aktualna. Plan tygodniowy, zgłoszenia, terminy poprawek i Atlas zostały odświeżone w chmurze!";
+        }
+
+        public async Task<AtlasSyncSummary> SyncAtlasWithCloudAsync()
+        {
+            EnsureConfigured();
+            await _client!.InitializeAsync();
+
+            var atlasSync = new CloudAtlasSyncService(_client);
+            return await atlasSync.SyncAllAsync();
+        }
+
+        public async Task<List<AtlasDataService.MarginHeatmapClusterDto>> FetchAtlasMarginHeatmapAsync()
+        {
+            EnsureConfigured();
+            await _client!.InitializeAsync();
+
+            var atlasSync = new CloudAtlasSyncService(_client);
+            return await atlasSync.PullMarginHeatmapViewAsync();
+        }
+
+        // =========================================================================
+        // SYNCHRONIZACJA STATUSÓW I TERMINÓW PRAC DLA KAŻDEGO UCZNIA
+        // Wyznacza dokładnie: które prace dany uczeń może jeszcze pisać/poprawiać i do kiedy!
+        // =========================================================================
+        public async Task<int> SyncStudentWorkEligibilitiesToCloudAsync()
+        {
+            EnsureConfigured();
+            await _client!.InitializeAsync();
+
+            using var db = new AppDbContext();
+            using var dataService = new GradebookDataService();
+
+            var activationsResponse = await _client.From<CloudStudentActivation>().Get();
+            var activations = activationsResponse.Models;
+            if (activations == null || !activations.Any()) return 0;
+
+            Console.WriteLine($"All classes in db: {string.Join(", ", db.Classes.Select(c => $"'{c.Name}' (Id:{c.Id})"))}");
+
+            int updatedCount = 0;
+            DateTime today = DateTime.Today;
+
+            foreach (var act in activations)
+            {
+                var schoolClass = db.Classes.FirstOrDefault(c => c.Name.Trim().ToLower() == act.ClassName.Trim().ToLower());
+                var student = schoolClass != null 
+                    ? db.Students.FirstOrDefault(s => s.SchoolClassId == schoolClass.Id && s.JournalNumber == act.JournalNumber)
+                    : null;
+
+                Console.WriteLine($"[SyncEligibilities] Class: '{act.ClassName}' (match: {schoolClass?.Name}), Nr: {act.JournalNumber}, Student: {student?.FullName ?? "brak"}");
+                if (student == null) continue;
+
+                var (worksList, _) = dataService.GetStudentWorksAndRecalculateAverage(student);
+                var eligibleList = new List<object>();
+
+                foreach (var vm in worksList)
+                {
+                    DateTime? parsedDeadline = null;
+                    int? daysRemaining = null;
+                    string? deadlineIso = null;
+
+                    if (DateTime.TryParseExact(vm.DeadlineDisplay, "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt))
+                    {
+                        parsedDeadline = dt;
+                        deadlineIso = dt.ToString("yyyy-MM-dd");
+                        daysRemaining = (int)(dt.Date - today).TotalDays;
+                    }
+
+                    string status;
+                    bool canSign;
+                    string statusLabel;
+
+                    bool isMaxScore = false;
+                    var matchScore = System.Text.RegularExpressions.Regex.Match(vm.ScoreDisplay ?? "", @"^(\d+(?:[.,]\d+)?)\s*/\s*(\d+(?:[.,]\d+)?)");
+                    if (matchScore.Success)
+                    {
+                        if (double.TryParse(matchScore.Groups[1].Value.Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double earned) &&
+                            double.TryParse(matchScore.Groups[2].Value.Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double max) &&
+                            max > 0 && earned >= max)
+                        {
+                            isMaxScore = true;
+                        }
+                    }
+
+                    if (vm.DeadlineDisplay == "Poprawiono")
+                    {
+                        status = "already_retaken";
+                        canSign = false;
+                        statusLabel = "Praca została już przez Ciebie poprawiona";
+                    }
+                    else if (isMaxScore)
+                    {
+                        status = "max_score";
+                        canSign = false;
+                        statusLabel = $"Maksymalny wynik ({vm.ScoreDisplay}) – brak potrzeby poprawy";
+                    }
+                    else if (vm.ScoreDisplay == "NB")
+                    {
+                        if (parsedDeadline.HasValue && today > parsedDeadline.Value)
+                        {
+                            status = "deadline_expired";
+                            canSign = false;
+                            statusLabel = $"Termin na napisanie zaległej pracy minął ({vm.DeadlineDisplay})";
+                        }
+                        else
+                        {
+                            status = "can_write_first";
+                            canSign = true;
+                            statusLabel = parsedDeadline.HasValue 
+                                ? $"Zaległa praca (1. termin z powodu NB) – masz czas do {vm.DeadlineDisplay}"
+                                : "Zaległa praca (1. termin z powodu NB) – termin otwarty";
+                        }
+                    }
+                    else if (vm.ScoreDisplay != "Brak ocen" && !string.IsNullOrWhiteSpace(vm.ScoreDisplay))
+                    {
+                        if (parsedDeadline.HasValue && today > parsedDeadline.Value)
+                        {
+                            status = "deadline_expired";
+                            canSign = false;
+                            statusLabel = $"Termin na poprawę tej pracy minął ({vm.DeadlineDisplay})";
+                        }
+                        else
+                        {
+                            status = "can_retake";
+                            canSign = true;
+                            statusLabel = parsedDeadline.HasValue 
+                                ? $"Dostępna do poprawy – termin do {vm.DeadlineDisplay} (Twój wynik: {vm.ScoreDisplay})"
+                                : $"Dostępna do poprawy (Twój wynik: {vm.ScoreDisplay})";
+                        }
+                    }
+                    else
+                    {
+                        status = "not_graded";
+                        canSign = false;
+                        statusLabel = "Praca nie została jeszcze oceniona przez nauczyciela";
+                    }
+
+                    eligibleList.Add(new
+                    {
+                        workId = vm.WorkId,
+                        workTitle = vm.WorkTitle,
+                        workType = vm.WorkType,
+                        status = status,
+                        canSign = canSign,
+                        deadline = deadlineIso,
+                        deadlineDisplay = vm.DeadlineDisplay,
+                        scoreDisplay = vm.ScoreDisplay,
+                        statusLabel = statusLabel,
+                        daysRemaining = daysRemaining
+                    });
+                }
+
+                // Zapisujemy listę do device_id JSON w student_activations (bezpiecznie zachowując stan urządzeń i 2FA)
+                string currentRaw = (act.DeviceId ?? "").Trim();
+                JsonObject rootObj;
+                if (currentRaw.StartsWith("{"))
+                {
+                    try
+                    {
+                        rootObj = JsonNode.Parse(currentRaw) as JsonObject ?? new JsonObject();
+                    }
+                    catch
+                    {
+                        rootObj = new JsonObject();
+                    }
+                }
+                else
+                {
+                    rootObj = new JsonObject
+                    {
+                        ["v"] = 2,
+                        ["phone"] = null,
+                        ["pc"] = null
+                    };
+                }
+
+                rootObj["eligibleWorks"] = JsonSerializer.SerializeToNode(eligibleList);
+                act.DeviceId = rootObj.ToJsonString();
+
+                await _client.From<CloudStudentActivation>().Update(act);
+                updatedCount++;
+            }
+
+            return updatedCount;
         }
 
         // =========================================================================
@@ -507,8 +724,10 @@ namespace GradebookApp.Services
         // =========================================================================
         // POTWIERDZENIE POPRAWY W CHMURZE (WYZWALA POWIADOMIENIE DLA UCZNIA)
         // =========================================================================
-        public async Task ConfirmRetakeForStudentsAsync(long workId, string className, List<int> journalNumbers, string slotDate, string slotTime)
+        public async Task ConfirmRetakeForStudentsAsync(long workId, string className, List<int> journalNumbers, string slotDate, string slotTime, string workTitle = "poprawy")
         {
+            if (journalNumbers == null || !journalNumbers.Any()) return;
+
             EnsureConfigured();
             await _client!.InitializeAsync();
 
@@ -564,10 +783,159 @@ namespace GradebookApp.Services
                         System.Diagnostics.Debug.WriteLine($"[CloudSync] Error saving signup #{item.JournalNumber}: {ex.Message}");
                     }
                 }
+
+                // Wysłanie natychmiastowego powiadomienia Push na telefony uczniów (z wibracją na zgaszonym ekranie)
+                await SendPushNotificationAsync(
+                    className,
+                    journalNumbers,
+                    "Termin poprawy zatwierdzony! 🎉",
+                    $"Nauczyciel potwierdził Twój termin poprawy: \"{workTitle}\" na dzień {slotDate} ({slotTime}).",
+                    "/schedule#podsumowanie",
+                    tag: "matapp-retake-confirmed"
+                );
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"[CloudSync] Błąd zatwierdzania zgłoszenia w chmurze: {ex.Message}");
+            }
+        }
+
+        // =========================================================================
+        // ODWOŁANIE / USUNIĘCIE ZGŁOSZEŃ Z CHMURY (Gdy nauczyciel usuwa poprawę z terminarza)
+        // =========================================================================
+        public async Task CancelOrDeleteRetakeSignupsInCloudAsync(long workId, string className, List<int> journalNumbers, string workTitle = "poprawy", bool sendNotification = false)
+        {
+            EnsureConfigured();
+            await _client!.InitializeAsync();
+
+            try
+            {
+                var response = await _client.From<CloudRetakeSignup>()
+                    .Where(s => s.WorkId == workId && s.ClassName == className)
+                    .Get();
+
+                var signups = response.Models ?? new List<CloudRetakeSignup>();
+                var toDelete = signups.Where(s => journalNumbers.Contains(s.JournalNumber)).ToList();
+
+                foreach (var item in toDelete)
+                {
+                    try
+                    {
+                        await _client.From<CloudRetakeSignup>().Delete(item);
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"[CloudSync] Błąd usuwania zgłoszenia id:{item.Id}: {ex.Message}");
+                    }
+                }
+
+                // Domyślnie nie wysyłamy powiadomienia o odwołaniu przy usuwaniu zapisanego terminu z desktopu
+                if (sendNotification)
+                {
+                    await SendPushNotificationAsync(
+                        className,
+                        journalNumbers,
+                        "Termin poprawy odwołany",
+                        $"Nauczyciel odwołał zaplanowany termin pracy: \"{workTitle}\". Możesz wybrać inny termin w aplikacji.",
+                        "/schedule#podsumowanie",
+                        tag: "matapp-retake-cancelled"
+                    );
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[CloudSync] Błąd usuwania zgłoszeń z chmury: {ex.Message}");
+            }
+        }
+
+        // =========================================================================
+        // CZYSZCZENIE OSIEROCONYCH ZGŁOSZEŃ W CHMURZE
+        // Usuwa z chmury statusy 'confirmed', których poprawy nie ma już w lokalnym terminarzu
+        // =========================================================================
+        public async Task<int> CleanOrphanConfirmedRetakesAsync()
+        {
+            EnsureConfigured();
+            await _client!.InitializeAsync();
+
+            using var db = new AppDbContext();
+            var allPlanned = db.PlannedRetakes
+                .Include(r => r.Attendees).ThenInclude(a => a.Student)
+                .Include(r => r.WrittenWork).ThenInclude(w => w.SchoolClass)
+                .ToList();
+
+            var response = await _client.From<CloudRetakeSignup>()
+                .Where(s => s.Status == "confirmed")
+                .Get();
+
+            var signups = response.Models;
+            if (signups == null || !signups.Any()) return 0;
+
+            int deletedCount = 0;
+            foreach (var s in signups)
+            {
+                // Sprawdzamy czy w lokalnej bazie istnieje zaplanowana poprawa dla tej pracy, klasy i ucznia
+                bool exists = allPlanned.Any(p => 
+                    p.WrittenWorkId == s.WorkId &&
+                    string.Equals(p.WrittenWork?.SchoolClass?.Name?.Trim(), s.ClassName?.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                    p.Attendees.Any(a => a.Student != null && a.Student.JournalNumber == s.JournalNumber)
+                );
+
+                if (!exists)
+                {
+                    try
+                    {
+                        await _client.From<CloudRetakeSignup>().Delete(s);
+                        deletedCount++;
+                        System.Diagnostics.Debug.WriteLine($"[CloudSync] Usunięto osierocone zgłoszenie z chmury: Praca #{s.WorkId}, Klasa {s.ClassName}, Nr {s.JournalNumber}");
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"[CloudSync] Błąd usuwania osieroconego zgłoszenia #{s.Id}: {ex.Message}");
+                    }
+                }
+            }
+
+            return deletedCount;
+        }
+
+        // =========================================================================
+        // WYSYŁANIE POWIADOMIENIA WEB PUSH NA TELEFONY UCZNIÓW (Z WIBRACJĄ)
+        // =========================================================================
+        public async Task SendPushNotificationAsync(string className, List<int>? journalNumbers, string title, string body, string url = "/", string tag = "matapp-notification", string type = "retake_status")
+        {
+            try
+            {
+                string baseUrl = AppConfig.Settings.MatAppUrl;
+                if (string.IsNullOrWhiteSpace(baseUrl))
+                {
+                    baseUrl = "https://kalkulator-ucznia.vercel.app";
+                }
+                baseUrl = baseUrl.TrimEnd('/');
+
+                using var httpClient = new System.Net.Http.HttpClient();
+                httpClient.Timeout = TimeSpan.FromSeconds(10);
+
+                var payload = new
+                {
+                    className = className,
+                    journalNumbers = journalNumbers,
+                    title = title,
+                    body = body,
+                    url = url,
+                    tag = tag,
+                    type = type,
+                    vibrate = new int[] { 200, 100, 200, 100, 200 }
+                };
+
+                var json = System.Text.Json.JsonSerializer.Serialize(payload);
+                var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
+
+                var response = await httpClient.PostAsync($"{baseUrl}/api/push/send", content);
+                System.Diagnostics.Debug.WriteLine($"[CloudSync] Web Push wysłany do klasy {className}. Kod HTTP: {response.StatusCode}");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[CloudSync] Błąd wysyłania Web Push: {ex.Message}");
             }
         }
     }
