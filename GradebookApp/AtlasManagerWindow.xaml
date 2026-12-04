@@ -135,40 +135,75 @@
                                 <StackPanel x:Name="RegionEditorPanel" Visibility="Collapsed">
                                     <TextBlock Text="Edycja Działu (UnitRegion)" FontSize="16" FontWeight="Bold" Foreground="#4DB6AC" Margin="0,0,0,12"/>
 
-                                    <TextBlock Text="Nazwa działu:" Margin="0,0,0,4"/>
-                                    <TextBox x:Name="RegionNameBox" Height="28" Margin="0,0,0,10" VerticalContentAlignment="Center"/>
-
-                                    <TextBlock Text="Opis:" Margin="0,0,0,4"/>
-                                    <TextBox x:Name="RegionDescBox" Height="56" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,0,0,10"/>
-
                                     <Grid Margin="0,0,0,10">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="12"/>
-                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="230"/>
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Grid.Column="0">
-                                            <TextBlock Text="Sprawdzian działowy (WrittenWork / DateWritten):" Margin="0,0,0,4" Foreground="#FFB74D"/>
-                                            <ComboBox x:Name="RegionSummaryWorkCombo" Height="28" DisplayMemberPath="DisplayName"/>
+                                            <TextBlock Text="Nazwa działu:" Margin="0,0,0,4"/>
+                                            <TextBox x:Name="RegionNameBox" Height="28" VerticalContentAlignment="Center"/>
                                         </StackPanel>
                                         <StackPanel Grid.Column="2">
-                                            <TextBlock Text="Data automatycznego zamrożenia (FreezeAtDate):" Margin="0,0,0,4" Foreground="#80DEEA"/>
-                                            <DatePicker x:Name="RegionFreezeDatePicker" Height="28"/>
+                                            <TextBlock Text="Przypisana klasa:" Margin="0,0,0,4" Foreground="#4DB6AC" FontWeight="SemiBold"/>
+                                            <ComboBox x:Name="RegionClassCombo" Height="28" DisplayMemberPath="DisplayName"
+                                                      SelectionChanged="RegionClassCombo_SelectionChanged"
+                                                      ToolTip="Wybierz konkretną klasę lub 'Wszystkie klasy (globalne)', aby dział był wspólny dla wszystkich klas."/>
                                         </StackPanel>
                                     </Grid>
 
-                                    <CheckBox x:Name="RegionIsFrozenCheck" Content="Dział zamrożony (IsFrozen — blokuje zmianę stanów kompetencji w tym dziale)"
-                                              Foreground="#80DEEA" FontWeight="SemiBold" Margin="0,4,0,8"/>
+                                    <TextBlock Text="Opis:" Margin="0,0,0,4"/>
+                                    <TextBox x:Name="RegionDescBox" Height="52" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,0,0,12"/>
 
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
-                                        <CheckBox x:Name="RegionEnforceLinearOrderCheck"
-                                                  Content="Wymuszona kolejność na mapie (domyślnie wyłączona)"
-                                                  Foreground="#FFB74D" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,14,0"
-                                                  ToolTip="Gdy wyłączone (domyślnie), uczeń może swobodnie kliknąć każdy udostępniony temat na mapie."/>
-                                        <Button Content="👤 Wyjątki uczniów..." Height="24" Padding="10,0" FontSize="12"
-                                                Background="#2D2D30" Foreground="#BDBDBD" BorderBrush="#555" Click="ManageLinearOverrides_Click" Cursor="Hand"
-                                                ToolTip="Pozwala zwolnić wybranych uczniów z wymuszonej kolejności liniowej"/>
-                                    </StackPanel>
+                                    <!-- SEKCJA: ZAMROŻENIE DZIAŁU I SPRAWDZIAN PODSUMOWUJĄCY -->
+                                    <Border Background="#1E1E1E" BorderBrush="#2E5E63" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,10">
+                                        <StackPanel>
+                                            <Grid Margin="0,0,0,8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="❄ Zamrożenie działu i sprawdzian działowy" FontSize="13.5" FontWeight="Bold" Foreground="#80DEEA" VerticalAlignment="Center"/>
+                                                <TextBlock x:Name="RegionFreezeStatusText" Grid.Column="1" FontSize="11.5" FontWeight="SemiBold" Foreground="#80CBC4" VerticalAlignment="Center"/>
+                                            </Grid>
+
+                                            <Grid Margin="0,0,0,8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="12"/>
+                                                    <ColumnDefinition Width="210"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0">
+                                                    <TextBlock Text="Sprawdzian działowy (WrittenWork / DateWritten):" FontSize="12" Margin="0,0,0,4" Foreground="#FFB74D"/>
+                                                    <ComboBox x:Name="RegionSummaryWorkCombo" Height="28" DisplayMemberPath="DisplayName"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2">
+                                                    <TextBlock Text="Data automatycznego zamrożenia (FreezeAtDate):" FontSize="12" Margin="0,0,0,4" Foreground="#80DEEA"/>
+                                                    <DatePicker x:Name="RegionFreezeDatePicker" Height="28"/>
+                                                </StackPanel>
+                                            </Grid>
+
+                                            <CheckBox x:Name="RegionIsFrozenCheck" Content="Dział zamrożony (IsFrozen — blokuje zmianę stanów kompetencji i medali w tym dziale)"
+                                                      Foreground="#80DEEA" FontWeight="SemiBold" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- SEKCJA: WYMUSZONA KOLEJNOŚĆ (MGŁA WOJNY) -->
+                                    <Border Background="#1E1E1E" BorderBrush="#6D4C2F" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,12">
+                                        <StackPanel>
+                                            <TextBlock Text="🔒 Wymuszona kolejność na mapie (Mgła Wojny)" FontSize="13.5" FontWeight="Bold" Foreground="#FFB74D" Margin="0,0,0,8"/>
+                                            <StackPanel Orientation="Horizontal">
+                                                <CheckBox x:Name="RegionEnforceLinearOrderCheck"
+                                                          Content="Wymuszaj kolejność tematów w tym dziale (domyślnie wyłączona)"
+                                                          Foreground="#FFB74D" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,14,0"
+                                                          ToolTip="Gdy wyłączone (domyślnie), uczeń może swobodnie kliknąć każdy udostępniony temat na mapie."/>
+                                                <Button Content="👤 Wyjątki uczniów..." Height="26" Padding="10,0" FontSize="12"
+                                                        Background="#2D2D30" Foreground="#E0E0E0" BorderBrush="#555" Click="ManageLinearOverrides_Click" Cursor="Hand"
+                                                        ToolTip="Pozwala zwolnić wybranych uczniów z wymuszonej kolejności liniowej"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
 
                                     <Button Content="💾 Zapisz dział" Width="150" Height="32" HorizontalAlignment="Left"
                                             Background="#00695C" Foreground="White" FontWeight="Bold" BorderThickness="0" Click="SaveRegion_Click" Cursor="Hand"/>
@@ -239,14 +274,19 @@
                                     <TextBlock Text="Nazwa rozdziału:" Margin="0,0,0,4"/>
                                     <TextBox x:Name="ChapterNameBox" Height="28" Margin="0,0,0,10" VerticalContentAlignment="Center"/>
                                     <TextBlock Text="Opis:" Margin="0,0,0,4"/>
-                                    <TextBox x:Name="ChapterDescBox" Height="56" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,0,0,10"/>
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                                        <CheckBox x:Name="ChapterEnforceLinearOrderCheck"
-                                                  Content="Wymuszona kolejność na mapie w tym rozdziale (domyślnie wyłączona)"
-                                                  Foreground="#FFB74D" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,14,0"/>
-                                        <Button Content="👤 Wyjątki uczniów..." Height="24" Padding="10,0" FontSize="12"
-                                                Background="#2D2D30" Foreground="#BDBDBD" BorderBrush="#555" Click="ManageLinearOverrides_Click" Cursor="Hand"/>
-                                    </StackPanel>
+                                    <TextBox x:Name="ChapterDescBox" Height="56" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,0,0,12"/>
+                                    <Border Background="#1E1E1E" BorderBrush="#6D4C2F" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,12">
+                                        <StackPanel>
+                                            <TextBlock Text="🔒 Wymuszona kolejność w rozdziale (Mgła Wojny)" FontSize="13.5" FontWeight="Bold" Foreground="#FFB74D" Margin="0,0,0,8"/>
+                                            <StackPanel Orientation="Horizontal">
+                                                <CheckBox x:Name="ChapterEnforceLinearOrderCheck"
+                                                          Content="Wymuszaj kolejność tematów w tym rozdziale (domyślnie wyłączona)"
+                                                          Foreground="#FFB74D" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                                                <Button Content="👤 Wyjątki uczniów..." Height="26" Padding="10,0" FontSize="12"
+                                                        Background="#2D2D30" Foreground="#E0E0E0" BorderBrush="#555" Click="ManageLinearOverrides_Click" Cursor="Hand"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
                                     <Button Content="💾 Zapisz rozdział" Width="150" Height="32" HorizontalAlignment="Left"
                                             Background="#00695C" Foreground="White" FontWeight="Bold" BorderThickness="0" Click="SaveChapter_Click" Cursor="Hand"/>
                                 </StackPanel>
@@ -410,7 +450,7 @@
                                     </StackPanel>
                                     <StackPanel Grid.Column="2">
                                         <TextBlock Text="Typ misji:" FontSize="12" Margin="0,0,0,3"/>
-                                        <ComboBox x:Name="MissionTypeCombo" Height="26">
+                                        <ComboBox x:Name="MissionTypeCombo" Height="26" SelectionChanged="MissionTypeCombo_SelectionChanged">
                                             <ComboBoxItem Content="Typ A — Materiał PDF" Tag="1"/>
                                             <ComboBoxItem Content="Typ B — Zeszyt + Checkpointy" Tag="2"/>
                                             <ComboBoxItem Content="Typ C — Interaktywna" Tag="3" IsSelected="True"/>
@@ -438,7 +478,7 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0">
                                         <TextBlock Text="Kompetencja (wspólny klucz):" FontSize="12" Margin="0,0,0,3"/>
-                                        <ComboBox x:Name="MissionCompetencyCombo" Height="26" DisplayMemberPath="DisplayLabel"/>
+                                        <ComboBox x:Name="MissionCompetencyCombo" Height="26" DisplayMemberPath="DisplayLabel" SelectionChanged="MissionCompetencyCombo_SelectionChanged"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="2">
                                         <TextBlock Text="Materiał PDF (opcjonalny):" FontSize="12" Margin="0,0,0,3"/>
@@ -479,45 +519,36 @@
                                     <StackPanel>
                                         <Grid Margin="0,0,0,6">
                                             <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="220"/>
-                                                <ColumnDefinition Width="10"/>
-                                                <ColumnDefinition Width="110"/>
-                                                <ColumnDefinition Width="10"/>
-                                                <ColumnDefinition Width="130"/>
-                                                <ColumnDefinition Width="10"/>
-                                                <ColumnDefinition Width="85"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
                                                 <ColumnDefinition Width="*"/>
                                             </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0">
-                                                <TextBlock Text="Format zadania:" FontSize="11.5" Margin="0,0,0,2"/>
-                                                <ComboBox x:Name="TaskFormatCombo" Height="26">
-                                                    <ComboBoxItem Content="1. Typ A — Zrozumienie PDF" Tag="1"/>
-                                                    <ComboBoxItem Content="2. Typ B — Checkpointy zeszyt" Tag="2"/>
-                                                    <ComboBoxItem Content="3. Typ C1 — NumericCheckpoint" Tag="3" IsSelected="True"/>
-                                                    <ComboBoxItem Content="4. Typ C2 — Kroki / Błąd" Tag="4"/>
-                                                    <ComboBoxItem Content="5. Typ C3 — ABCD + ErrorTag" Tag="5"/>
-                                                </ComboBox>
+                                            <StackPanel Grid.Column="0" Width="255" Margin="0,0,10,0">
+                                                <TextBlock Text="Format zadania (powiązany z Typem misji):" FontSize="11.5" Margin="0,0,0,2"/>
+                                                <ComboBox x:Name="TaskFormatCombo" Height="26" DisplayMemberPath="DisplayLabel" SelectionChanged="TaskFormatCombo_SelectionChanged"/>
                                             </StackPanel>
-                                            <StackPanel Grid.Column="2">
-                                                <TextBlock Text="Nr zad. PDF (Typ B):" FontSize="11.5" Margin="0,0,0,2"/>
+                                            <StackPanel x:Name="TaskPdfRefPanel" Grid.Column="1" Width="125" Margin="0,0,10,0">
+                                                <TextBlock Text="Nr zad. PDF (Typ B):" FontSize="11.5" Foreground="#FFB74D" Margin="0,0,0,2"/>
                                                 <TextBox x:Name="TaskPdfRefBox" Height="26" VerticalContentAlignment="Center"/>
                                             </StackPanel>
-                                            <StackPanel Grid.Column="4">
-                                                <TextBlock Text="Odpowiedź wzorc.:" FontSize="11.5" Margin="0,0,0,2"/>
+                                            <StackPanel x:Name="TaskExpectedAnswerPanel" Grid.Column="2" Width="135" Margin="0,0,10,0">
+                                                <TextBlock Text="Odpowiedź wzorc.:" FontSize="11.5" Foreground="#80CBC4" Margin="0,0,0,2"/>
                                                 <TextBox x:Name="TaskExpectedAnswerBox" Height="26" VerticalContentAlignment="Center"/>
                                             </StackPanel>
-                                            <StackPanel Grid.Column="6">
-                                                <TextBlock Text="Tolerancja:" FontSize="11.5" Margin="0,0,0,2"/>
+                                            <StackPanel x:Name="TaskTolerancePanel" Grid.Column="3" Width="85" Margin="0,0,10,0">
+                                                <TextBlock Text="Tolerancja:" FontSize="11.5" Foreground="#80CBC4" Margin="0,0,0,2"/>
                                                 <TextBox x:Name="TaskToleranceBox" Height="26" VerticalContentAlignment="Center" Text="0.01"/>
                                             </StackPanel>
-                                            <Button Grid.Column="7" Content="✨ Szablon JSON" Height="26" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                            <Button Grid.Column="4" Content="✨ Szablon JSON" Height="26" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                                                     Padding="8,0" Click="InsertPayloadTemplate_Click" Cursor="Hand"/>
                                         </Grid>
 
                                         <TextBlock Text="Treść pytania / polecenia:" FontSize="11.5" Margin="0,0,0,2"/>
                                         <TextBox x:Name="TaskPromptBox" Height="42" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,0,0,6"/>
 
-                                        <TextBlock Text="PayloadJson (checkpointy / kroki / opcje ABCD z errorTag):" FontSize="11.5" Margin="0,0,0,2"/>
+                                        <TextBlock x:Name="TaskPayloadLabel" Text="PayloadJson (checkpointy / kroki / opcje ABCD z errorTag):" FontSize="11.5" Margin="0,0,0,2"/>
                                         <TextBox x:Name="TaskPayloadJsonBox" Height="64" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,0,0,6"/>
 
                                         <Grid Margin="0,0,0,8">
@@ -668,6 +699,28 @@
                                     <DataGridTextColumn Header="Opan." Binding="{Binding CompetenciesMasteredCount}" Width="Auto" MinWidth="62"/>
                                     <DataGridTextColumn Header="Samodz." Binding="{Binding IndependenceDisplay}" Width="Auto" MinWidth="76"/>
                                     <DataGridTextColumn Header="Medale" Binding="{Binding MedalsDisplay}" Width="Auto" MinWidth="74"/>
+                                    <DataGridTemplateColumn Header="Palenisko (tyg./suma)" Width="Auto" MinWidth="132">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Grid Background="Transparent" ToolTip="{Binding HearthTooltip}">
+                                                    <TextBlock Text="{Binding HearthDisplay}" Foreground="{Binding HearthForeground}"
+                                                               FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="4,0"
+                                                               TextTrimming="CharacterEllipsis"/>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTemplateColumn Header="Słabe pkt (Poz. 2–3)" Width="Auto" MinWidth="148">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Grid Background="Transparent" ToolTip="{Binding WeakTrapsTooltip}">
+                                                    <TextBlock Text="{Binding WeakTrapsDisplay}" Foreground="{Binding WeakTrapsForeground}"
+                                                               FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="4,0"
+                                                               TextTrimming="CharacterEllipsis"/>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
                                     <DataGridTemplateColumn Header="Arena Bossa" Width="Auto" MinWidth="122">
                                         <DataGridTemplateColumn.CellTemplate>
                                             <DataTemplate>

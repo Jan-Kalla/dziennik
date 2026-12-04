@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
@@ -106,6 +107,17 @@ namespace GradebookApp.Services
             }
         }
 
+        public const string TeacherClassName = "__TEACHER__";
+        public const int TeacherJournalNumber = 0;
+        public const string TeacherDisplayName = "Nauczyciel";
+
+        public static bool IsTeacherActivation(CloudStudentActivation? act)
+        {
+            return act != null &&
+                   (string.Equals(act.ClassName?.Trim(), TeacherClassName, StringComparison.OrdinalIgnoreCase) ||
+                    act.JournalNumber == TeacherJournalNumber);
+        }
+
         public static string GenerateUniqueCode(string className, int journalNumber)
         {
             const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -114,6 +126,19 @@ namespace GradebookApp.Services
             var rnd = new Random();
             var randomSuffix = new string(Enumerable.Range(0, 4).Select(_ => chars[rnd.Next(chars.Length)]).ToArray());
             return $"MAT-{cleanClass}-{journalNumber:D2}-{randomSuffix}";
+        }
+
+        public static string GenerateTeacherCode()
+        {
+            const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+            Span<byte> bytes = stackalloc byte[6];
+            RandomNumberGenerator.Fill(bytes);
+            var buffer = new char[6];
+            for (int i = 0; i < buffer.Length; i++)
+            {
+                buffer[i] = chars[bytes[i] % chars.Length];
+            }
+            return $"MAT-NAUCZYCIEL-{new string(buffer)}";
         }
 
         public async Task<string> SynchronizeWithCloudAsync()
@@ -217,6 +242,16 @@ namespace GradebookApp.Services
                 System.Diagnostics.Debug.WriteLine($"[CloudSync] Ostrzeżenie przy syncu statusów prac uczniów: {ex.Message}");
             }
 
+            // 6b. Import decyzji nauczyciela podjętych w MatApp (zatwierdzone/odrzucone poprawy) PRZED czyszczeniem osieroconych zgłoszeń
+            try
+            {
+                await ImportTeacherMatAppDecisionsAsync();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[CloudSync] Ostrzeżenie przy imporcie decyzji z MatApp: {ex.Message}");
+            }
+
             // 7. Usunięcie z chmury zgłoszeń do terminów poprawek, które nauczyciel usunął z terminarza
             try
             {
@@ -261,6 +296,15 @@ namespace GradebookApp.Services
             return await atlasSync.PullMarginHeatmapViewAsync();
         }
 
+        public async Task DeleteAtlasPdfFromStorageAsync(Guid pdfSyncId, string? cloudStorageUrl)
+        {
+            if (!IsConfigured) return;
+            await _client!.InitializeAsync();
+
+            var atlasSync = new CloudAtlasSyncService(_client);
+            await atlasSync.DeletePdfFromStorageAsync(pdfSyncId, cloudStorageUrl);
+        }
+
         // =========================================================================
         // SYNCHRONIZACJA STATUSÓW I TERMINÓW PRAC DLA KAŻDEGO UCZNIA
         // Wyznacza dokładnie: które prace dany uczeń może jeszcze pisać/poprawiać i do kiedy!
@@ -284,6 +328,8 @@ namespace GradebookApp.Services
 
             foreach (var act in activations)
             {
+                if (IsTeacherActivation(act)) continue;
+
                 var schoolClass = db.Classes.FirstOrDefault(c => c.Name.Trim().ToLower() == act.ClassName.Trim().ToLower());
                 var student = schoolClass != null 
                     ? db.Students.FirstOrDefault(s => s.SchoolClassId == schoolClass.Id && s.JournalNumber == act.JournalNumber)
@@ -653,10 +699,215 @@ namespace GradebookApp.Services
             }
         }
 
+        // =========================================================================
+        // KOD AKTYWACYJNY NAUCZYCIELA (DLA MATAPP - TRYB NAUCZYCIELA)
+        // =========================================================================
+        public async Task<CloudStudentActivation?> GetTeacherActivationAsync()
+        {
+            EnsureConfigured();
+            await _client!.InitializeAsync();
+
+            try
+            {
+                var response = await _client.From<CloudStudentActivation>()
+                    .Where(a => a.ClassName == TeacherClassName && a.JournalNumber == TeacherJournalNumber)
+                    .Get();
+
+                return response.Models?.FirstOrDefault();
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public async Task<CloudStudentActivation> GenerateOrRegenerateTeacherActivationCodeAsync(bool regenerateExisting = false)
+        {
+            EnsureConfigured();
+            await _client!.InitializeAsync();
+
+            var existing = await GetTeacherActivationAsync();
+            if (existing != null && !regenerateExisting && !string.IsNullOrWhiteSpace(existing.ActivationCode))
+            {
+                return existing;
+            }
+
+            string newCode = GenerateTeacherCode();
+
+            if (existing != null)
+            {
+                existing.ActivationCode = newCode;
+                existing.StudentName = TeacherDisplayName;
+                existing.DeviceId = null;
+                existing.DeviceHash = null;
+                existing.ActivatedAt = null;
+                existing.Status = "active";
+                await _client.From<CloudStudentActivation>().Upsert(existing);
+                return existing;
+            }
+
+            var newRecord = new CloudStudentActivation
+            {
+                ClassName = TeacherClassName,
+                JournalNumber = TeacherJournalNumber,
+                StudentName = TeacherDisplayName,
+                ActivationCode = newCode,
+                DeviceId = null,
+                DeviceHash = null,
+                ActivatedAt = null,
+                Status = "active",
+                CreatedAt = DateTime.UtcNow
+            };
+
+            var inserted = await _client.From<CloudStudentActivation>().Insert(newRecord);
+            return inserted.Models?.FirstOrDefault() ?? newRecord;
+        }
+
+        // =========================================================================
+        // IMPORT DECYZJI NAUCZYCIELA Z MATAPP (ZATWIERDZENIA / ODRZUCENIA POPRAW)
+        // =========================================================================
+        public async Task<int> ImportTeacherMatAppDecisionsAsync()
+        {
+            EnsureConfigured();
+            await _client!.InitializeAsync();
+
+            var teacherAct = await GetTeacherActivationAsync();
+            if (teacherAct == null || string.IsNullOrWhiteSpace(teacherAct.DeviceId))
+            {
+                return 0;
+            }
+
+            string raw = teacherAct.DeviceId.Trim();
+            if (!raw.StartsWith("{")) return 0;
+
+            JsonObject? rootObj;
+            try
+            {
+                rootObj = JsonNode.Parse(raw) as JsonObject;
+            }
+            catch
+            {
+                return 0;
+            }
+
+            if (rootObj == null || rootObj["pendingGradebookImports"] is not JsonArray pendingArr || pendingArr.Count == 0)
+            {
+                return 0;
+            }
+
+            int processedCount = 0;
+
+            using (var db = new AppDbContext())
+            {
+                var allClasses = db.Classes.ToList();
+
+                foreach (var node in pendingArr)
+                {
+                    if (node is not JsonObject item) continue;
+
+                    string action = item["action"]?.GetValue<string>()?.Trim().ToLowerInvariant() ?? "";
+                    long workId = item["workId"]?.GetValue<long>() ?? 0;
+                    string className = item["className"]?.GetValue<string>()?.Trim() ?? "";
+                    int journalNumber = item["journalNumber"]?.GetValue<int>() ?? 0;
+                    string? slotDate = item["slotDate"]?.GetValue<string>()?.Trim();
+                    string? slotTime = item["slotTime"]?.GetValue<string>()?.Trim();
+
+                    if (workId <= 0 || string.IsNullOrWhiteSpace(className) || journalNumber <= 0)
+                        continue;
+
+                    var schoolClass = allClasses.FirstOrDefault(c =>
+                        string.Equals(c.Name?.Trim(), className, StringComparison.OrdinalIgnoreCase));
+                    if (schoolClass == null) continue;
+
+                    var student = db.Students.FirstOrDefault(s =>
+                        s.SchoolClassId == schoolClass.Id && s.JournalNumber == journalNumber);
+                    var work = db.WrittenWorks.FirstOrDefault(w => w.Id == workId);
+                    if (student == null || work == null) continue;
+
+                    if (action == "confirmed" && !string.IsNullOrWhiteSpace(slotDate) &&
+                        DateTime.TryParseExact(slotDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var retakeDate))
+                    {
+                        string normalizedTime = !string.IsNullOrWhiteSpace(slotTime)
+                            ? SmartTimeParser.ExtractStartTime(slotTime)
+                            : "";
+                        if (string.IsNullOrWhiteSpace(normalizedTime))
+                        {
+                            normalizedTime = slotTime ?? "08:00";
+                        }
+
+                        var existingRetake = db.PlannedRetakes
+                            .Include(pr => pr.Attendees)
+                            .FirstOrDefault(pr => pr.WrittenWorkId == work.Id && pr.Date.Date == retakeDate.Date);
+
+                        if (existingRetake == null)
+                        {
+                            existingRetake = new PlannedRetake
+                            {
+                                WrittenWorkId = work.Id,
+                                Date = retakeDate.Date,
+                                Time = normalizedTime
+                            };
+                            db.PlannedRetakes.Add(existingRetake);
+                            db.SaveChanges();
+                        }
+
+                        if (!existingRetake.Attendees.Any(a => a.StudentId == student.Id))
+                        {
+                            existingRetake.Attendees.Add(new PlannedRetakeStudent { StudentId = student.Id });
+                        }
+
+                        var workRec = db.StudentWorkRecords.FirstOrDefault(r =>
+                            r.StudentId == student.Id && r.WrittenWorkId == work.Id);
+                        if (workRec != null)
+                        {
+                            workRec.WantsToRetake = false;
+                            workRec.RequestedSlotDate = null;
+                            workRec.RequestedSlotTime = null;
+                            workRec.RequestedStudentNote = null;
+                        }
+
+                        processedCount++;
+                    }
+                    else if (action == "rejected")
+                    {
+                        var workRec = db.StudentWorkRecords.FirstOrDefault(r =>
+                            r.StudentId == student.Id && r.WrittenWorkId == work.Id);
+                        if (workRec != null)
+                        {
+                            workRec.WantsToRetake = false;
+                            workRec.RequestedSlotDate = null;
+                            workRec.RequestedSlotTime = null;
+                            workRec.RequestedStudentNote = null;
+                        }
+
+                        processedCount++;
+                    }
+                }
+
+                db.SaveChanges();
+            }
+
+            // Czyścimy przetworzoną kolejkę w chmurze
+            rootObj["pendingGradebookImports"] = new JsonArray();
+            teacherAct.DeviceId = rootObj.ToJsonString();
+            await _client.From<CloudStudentActivation>().Update(teacherAct);
+
+            return processedCount;
+        }
+
         public async Task<(int addedCount, string message)> FetchAndApplyRetakeSignupsAsync()
         {
             EnsureConfigured();
             await _client!.InitializeAsync();
+
+            try
+            {
+                await ImportTeacherMatAppDecisionsAsync();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[CloudSync] Ostrzeżenie przy imporcie decyzji z MatApp: {ex.Message}");
+            }
 
             var response = await _client.From<CloudRetakeSignup>()
                 .Where(s => s.Status == "pending")

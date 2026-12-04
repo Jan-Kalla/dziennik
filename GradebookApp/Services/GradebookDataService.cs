@@ -604,7 +604,7 @@ namespace GradebookApp.Services
                     ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_StudentEmbers"" PRIMARY KEY AUTOINCREMENT,
                     ""SyncId"" TEXT NOT NULL,
                     ""StudentId"" INTEGER NOT NULL,
-                    ""EmberLevel"" INTEGER NOT NULL DEFAULT 0,
+                    ""EmberLevel"" REAL NOT NULL DEFAULT 0.0,
                     ""LastHonestSessionAt"" TEXT NULL,
                     ""ActiveDaysCount"" INTEGER NOT NULL DEFAULT 0,
                     ""UpdatedAt"" TEXT NOT NULL,
@@ -731,6 +731,47 @@ namespace GradebookApp.Services
                 CREATE UNIQUE INDEX IF NOT EXISTS ""IX_ClassExpeditions_SyncId"" ON ""ClassExpeditions"" (""SyncId"");
                 CREATE UNIQUE INDEX IF NOT EXISTS ""IX_ClassExpeditions_SchoolClassId_UnitRegionId"" ON ""ClassExpeditions"" (""SchoolClassId"", ""UnitRegionId"");
             ");
+
+            // Żar 2.0 (Model Paleniska) + Bestiariusz 2.0 (ThreatScore i pamięć nawrotów) — idempotentne kolumny SQLite
+            try { _dbContext.Database.ExecuteSqlRaw("ALTER TABLE \"StudentEmbers\" ADD COLUMN \"LastFuelAt\" TEXT NULL;"); } catch { }
+            try { _dbContext.Database.ExecuteSqlRaw("ALTER TABLE \"StudentEmbers\" ADD COLUMN \"LastEvaluatedAt\" TEXT NOT NULL DEFAULT '1970-01-01 00:00:00';"); } catch { }
+            try { _dbContext.Database.ExecuteSqlRaw("ALTER TABLE \"StudentEmbers\" ADD COLUMN \"ReachedOptimalSinceZero\" INTEGER NOT NULL DEFAULT 0;"); } catch { }
+            try { _dbContext.Database.ExecuteSqlRaw("ALTER TABLE \"StudentEmbers\" ADD COLUMN \"WeeklyHearthPoints\" REAL NOT NULL DEFAULT 0.0;"); } catch { }
+            try { _dbContext.Database.ExecuteSqlRaw("ALTER TABLE \"StudentEmbers\" ADD COLUMN \"WeeklyHearthWeekStart\" TEXT NULL;"); } catch { }
+            try { _dbContext.Database.ExecuteSqlRaw("ALTER TABLE \"StudentEmbers\" ADD COLUMN \"TotalHearthPoints\" REAL NOT NULL DEFAULT 0.0;"); } catch { }
+            try { _dbContext.Database.ExecuteSqlRaw("ALTER TABLE \"StudentEmbers\" ADD COLUMN \"OptimalHoursTotal\" REAL NOT NULL DEFAULT 0.0;"); } catch { }
+
+            try { _dbContext.Database.ExecuteSqlRaw("ALTER TABLE \"StudentErrorTraps\" ADD COLUMN \"ThreatScore\" REAL NOT NULL DEFAULT 0.0;"); } catch { }
+            try { _dbContext.Database.ExecuteSqlRaw("ALTER TABLE \"StudentErrorTraps\" ADD COLUMN \"LifetimeErrors\" INTEGER NOT NULL DEFAULT 0;"); } catch { }
+            try { _dbContext.Database.ExecuteSqlRaw("ALTER TABLE \"StudentErrorTraps\" ADD COLUMN \"RelapseCount\" INTEGER NOT NULL DEFAULT 0;"); } catch { }
+            try { _dbContext.Database.ExecuteSqlRaw("ALTER TABLE \"StudentErrorTraps\" ADD COLUMN \"ConsecutiveCleanPasses\" INTEGER NOT NULL DEFAULT 0;"); } catch { }
+            try { _dbContext.Database.ExecuteSqlRaw("ALTER TABLE \"StudentErrorTraps\" ADD COLUMN \"WasEverActive\" INTEGER NOT NULL DEFAULT 0;"); } catch { }
+
+            // Jednorazowe uzupełnienie wartości bazowych dla istniejących wierszy
+            try
+            {
+                _dbContext.Database.ExecuteSqlRaw(@"
+                    UPDATE ""StudentEmbers""
+                    SET ""LastFuelAt"" = COALESCE(""LastFuelAt"", ""LastHonestSessionAt""),
+                        ""LastEvaluatedAt"" = CASE WHEN ""LastEvaluatedAt"" = '1970-01-01 00:00:00' OR ""LastEvaluatedAt"" IS NULL THEN ""UpdatedAt"" ELSE ""LastEvaluatedAt"" END,
+                        ""ReachedOptimalSinceZero"" = CASE WHEN ""EmberLevel"" >= 70 THEN 1 ELSE ""ReachedOptimalSinceZero"" END
+                    WHERE ""LastEvaluatedAt"" = '1970-01-01 00:00:00' OR ""LastEvaluatedAt"" IS NULL;
+
+                    UPDATE ""StudentErrorTraps""
+                    SET ""LifetimeErrors"" = CASE WHEN ""LifetimeErrors"" = 0 THEN ""OccurrencesCount"" ELSE ""LifetimeErrors"" END,
+                        ""ConsecutiveCleanPasses"" = CASE WHEN ""ConsecutiveCleanPasses"" = 0 THEN ""TamingStreak"" ELSE ""ConsecutiveCleanPasses"" END,
+                        ""WasEverActive"" = CASE WHEN ""OccurrencesCount"" >= 2 OR ""IsTamed"" = 1 THEN 1 ELSE ""WasEverActive"" END,
+                        ""ThreatScore"" = CASE
+                            WHEN ""ThreatScore"" > 0 THEN ""ThreatScore""
+                            WHEN ""IsTamed"" = 1 THEN 10.0
+                            WHEN ""OccurrencesCount"" >= 2 THEN MIN(100.0, 22.0 + (""OccurrencesCount"" - 1) * 20.0)
+                            WHEN ""OccurrencesCount"" = 1 THEN 22.0
+                            ELSE 0.0
+                        END
+                    WHERE ""LifetimeErrors"" = 0 AND ""OccurrencesCount"" > 0;
+                ");
+            }
+            catch { }
         }
 
         // --- ZAKTUALIZOWANA LOGIKA ROZKŁADU MATERIAŁU ---

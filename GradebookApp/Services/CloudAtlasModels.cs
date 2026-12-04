@@ -262,9 +262,16 @@ namespace GradebookApp.Services
         [Column("local_id")] public long? LocalId { get; set; }
         [Column("class_name")] public string ClassName { get; set; } = string.Empty;
         [Column("journal_number")] public int JournalNumber { get; set; }
-        [Column("ember_level")] public int EmberLevel { get; set; }
+        [Column("ember_level")] public double EmberLevel { get; set; }
         [Column("last_honest_session_at")] public DateTime? LastHonestSessionAt { get; set; }
         [Column("active_days_count")] public int ActiveDaysCount { get; set; }
+        [Column("last_fuel_at")] public DateTime? LastFuelAt { get; set; }
+        [Column("last_evaluated_at")] public DateTime? LastEvaluatedAt { get; set; }
+        [Column("reached_optimal_since_zero")] public bool ReachedOptimalSinceZero { get; set; }
+        [Column("weekly_hearth_points")] public double WeeklyHearthPoints { get; set; }
+        [Column("weekly_hearth_week_start")] public string? WeeklyHearthWeekStart { get; set; }
+        [Column("total_hearth_points")] public double TotalHearthPoints { get; set; }
+        [Column("optimal_hours_total")] public double OptimalHoursTotal { get; set; }
         [Column("updated_at")] public DateTime UpdatedAt { get; set; }
     }
 
@@ -283,6 +290,11 @@ namespace GradebookApp.Services
         [Column("is_tamed")] public bool IsTamed { get; set; }
         [Column("last_triggered_at")] public DateTime LastTriggeredAt { get; set; }
         [Column("last_tamed_attempt_at")] public DateTime? LastTamedAttemptAt { get; set; }
+        [Column("threat_score")] public double ThreatScore { get; set; }
+        [Column("lifetime_errors")] public int LifetimeErrors { get; set; }
+        [Column("relapse_count")] public int RelapseCount { get; set; }
+        [Column("consecutive_clean_passes")] public int ConsecutiveCleanPasses { get; set; }
+        [Column("was_ever_active")] public bool WasEverActive { get; set; }
         [Column("updated_at")] public DateTime UpdatedAt { get; set; }
     }
 

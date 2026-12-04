@@ -1,0 +1,262 @@
+<Window x:Class="GradebookApp.MarginHeatmapWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Heatmapa Marginesu PDF"
+        Width="1180" Height="820" MinWidth="820" MinHeight="560"
+        WindowStartupLocation="CenterOwner"
+        Background="#16171A" Foreground="#E5E7EB"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <Window.Resources>
+        <Style x:Key="ToolbarBtn" TargetType="Button">
+            <Setter Property="Background" Value="#25272C"/>
+            <Setter Property="Foreground" Value="#E5E7EB"/>
+            <Setter Property="BorderBrush" Value="#3A3D45"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="#32353D"/>
+                                <Setter TargetName="border" Property="BorderBrush" Value="#4DB6AC"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="#1D1F24"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="border" Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="AccentBtn" TargetType="Button" BasedOn="{StaticResource ToolbarBtn}">
+            <Setter Property="Background" Value="#00695C"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="BorderBrush" Value="#26A69A"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="#00796B"/>
+                                <Setter TargetName="border" Property="BorderBrush" Value="#4DB6AC"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="#004D40"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="border" Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- GÓRNY NAGŁÓWEK -->
+        <Border Grid.Row="0" Background="#1E2025" BorderBrush="#2E3138" BorderThickness="0,0,0,1" Padding="14,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="📍" FontSize="17" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="PdfTitleText" Text="Heatmapa Marginesu" FontSize="16" FontWeight="Bold" Foreground="#4DB6AC" TextTrimming="CharacterEllipsis" MaxWidth="620" VerticalAlignment="Center"/>
+                        <Border x:Name="TotalPinsBadge" Background="#2B2111" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="10" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
+                            <TextBlock x:Name="TotalPinsBadgeText" Text="0 pinezek" FontSize="11" FontWeight="Bold" Foreground="#FCD34D"/>
+                        </Border>
+                    </StackPanel>
+                    <TextBlock x:Name="SubtitleText"
+                               Text="100% anonimowy rozkład pytań klasy naniesiony bezpośrednio na strony PDF (brak danych identyfikujących uczniów)."
+                               FontSize="11.5" Foreground="#9CA3AF" Margin="0,2,0,0"/>
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="RefreshCloudBtn" Content="☁ Odśwież z chmury" Style="{StaticResource AccentBtn}" Click="RefreshCloud_Click" Height="30" Margin="0,0,8,0"/>
+                    <Button Content="↗ Otwórz PDF" Style="{StaticResource ToolbarBtn}" Click="OpenExternalPdf_Click" Height="30" ToolTip="Otwórz plik PDF w domyślnym programie systemu"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- PASEK NARZĘDZI PODGLĄDU PDF (STRONY, ZOOM, WARSTWY) -->
+        <Border Grid.Row="1" Background="#1A1C20" BorderBrush="#2E3138" BorderThickness="0,0,0,1" Padding="14,7">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- NAWIGACJA STRON -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="PrevPageBtn" Content="◀" Style="{StaticResource ToolbarBtn}" Width="32" Height="28" Padding="0" Click="PrevPage_Click" ToolTip="Poprzednia strona (←)"/>
+                    <ComboBox x:Name="PageSelectorCombo" Width="175" Height="28" Margin="6,0" VerticalContentAlignment="Center"
+                              SelectionChanged="PageSelectorCombo_SelectionChanged" FontSize="12"/>
+                    <Button x:Name="NextPageBtn" Content="▶" Style="{StaticResource ToolbarBtn}" Width="32" Height="28" Padding="0" Click="NextPage_Click" ToolTip="Następna strona (→)"/>
+                </StackPanel>
+
+                <!-- WARSTWY NAKŁADKI -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <CheckBox x:Name="ShowPinsCheck" Content="Pokaż pinezki" IsChecked="True" Foreground="#E5E7EB" FontSize="12" VerticalAlignment="Center" Margin="0,0,16,0" Checked="OverlayToggle_Changed" Unchecked="OverlayToggle_Changed"/>
+                    <CheckBox x:Name="ShowGlowCheck" Content="Poświata heatmapy" IsChecked="True" Foreground="#E5E7EB" FontSize="12" VerticalAlignment="Center" Checked="OverlayToggle_Changed" Unchecked="OverlayToggle_Changed"/>
+                </StackPanel>
+
+                <!-- ZOOM -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="−" Style="{StaticResource ToolbarBtn}" Width="28" Height="28" Padding="0" Click="ZoomOut_Click" ToolTip="Pomniejsz"/>
+                    <TextBlock x:Name="ZoomLabelText" Text="100%" Width="46" TextAlignment="Center" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1"/>
+                    <Button Content="+" Style="{StaticResource ToolbarBtn}" Width="28" Height="28" Padding="0" Click="ZoomIn_Click" ToolTip="Powiększ"/>
+                    <Button Content="Dopasuj" Style="{StaticResource ToolbarBtn}" Height="28" Margin="6,0,0,0" Click="ZoomFit_Click" ToolTip="Dopasuj stronę do szerokości okna"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- GŁÓWNY OBSZAR: LEWO = PDF Z PINEZKAMI, PRAWO = PODSUMOWANIE I LEGENDA -->
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="290"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- LEWA STRONA: RENDEROWANY PDF Z WARSTWĄ PINEZEK -->
+            <Grid Grid.Column="0" Background="#111215">
+                <ScrollViewer x:Name="PdfScrollViewer"
+                              HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Auto"
+                              PreviewMouseWheel="PdfScrollViewer_PreviewMouseWheel"
+                              Padding="18">
+                    <Border x:Name="PageFrameBorder"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Top"
+                            Background="White"
+                            BorderBrush="#334155"
+                            BorderThickness="1"
+                            CornerRadius="3"
+                            Visibility="Collapsed">
+                        <Border.Effect>
+                            <DropShadowEffect Color="Black" BlurRadius="22" ShadowDepth="4" Opacity="0.65"/>
+                        </Border.Effect>
+                        <Grid x:Name="PageSurfaceGrid">
+                            <Image x:Name="PdfPageImage" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                            <Canvas x:Name="HeatmapGlowCanvas" IsHitTestVisible="False"/>
+                            <Canvas x:Name="PinsOverlayCanvas"/>
+                        </Grid>
+                    </Border>
+                </ScrollViewer>
+
+                <!-- STAN ŁADOWANIA -->
+                <Border x:Name="LoadingOverlay" Background="#CC111215" Visibility="Collapsed">
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <TextBlock x:Name="LoadingText" Text="Renderowanie strony PDF..." FontSize="14" FontWeight="SemiBold" Foreground="#4DB6AC" HorizontalAlignment="Center"/>
+                        <ProgressBar Width="220" Height="4" IsIndeterminate="True" Foreground="#4DB6AC" Background="#25272C" BorderThickness="0" Margin="0,10,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- STAN BŁĘDU (BRAK PLIKU PDF) -->
+                <Border x:Name="PdfErrorPanel" Background="#1E2025" BorderBrush="#7F1D1D" BorderThickness="1" CornerRadius="10"
+                        Padding="24" MaxWidth="460" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                    <StackPanel HorizontalAlignment="Center">
+                        <TextBlock Text="⚠️ Nie udało się wczytać podglądu PDF" FontSize="15" FontWeight="Bold" Foreground="#F87171" HorizontalAlignment="Center" Margin="0,0,0,8"/>
+                        <TextBlock x:Name="PdfErrorText" Text="Plik PDF nie został odnaleziony na dysku ani w chmurze." FontSize="12" Foreground="#CBD5E1" TextWrapping="Wrap" TextAlignment="Center" Margin="0,0,0,12"/>
+                        <Button Content="Spróbuj ponownie" Style="{StaticResource ToolbarBtn}" Click="RetryLoadPdf_Click" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- PRAWA STRONA: PANEL BOCZNY (LEGENDA, STRONY Z PINEZKAMI, SZCZEGÓŁY PINEZKI) -->
+            <Border Grid.Column="1" Background="#1B1D22" BorderBrush="#2E3138" BorderThickness="1,0,0,0" Padding="12">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- LEGENDA KATEGORII -->
+                    <Border Grid.Row="0" Background="#22252B" BorderBrush="#31353E" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock Text="Kategorie wątpliwości (bieżąca strona)" FontSize="11.5" FontWeight="Bold" Foreground="#94A3B8" Margin="0,0,0,7"/>
+                            <UniformGrid Columns="2" Margin="0,0,0,2">
+                                <StackPanel Orientation="Horizontal" Margin="0,2">
+                                    <Ellipse Width="10" Height="10" Fill="#A855F7" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <TextBlock x:Name="LegendFormulaText" Text="Wzór: 0" FontSize="11.5" Foreground="#E2E8F0"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,2">
+                                    <Ellipse Width="10" Height="10" Fill="#F59E0B" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <TextBlock x:Name="LegendTransitionText" Text="Przejście: 0" FontSize="11.5" Foreground="#E2E8F0"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,2">
+                                    <Ellipse Width="10" Height="10" Fill="#06B6D4" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <TextBlock x:Name="LegendDefinitionText" Text="Definicja: 0" FontSize="11.5" Foreground="#E2E8F0"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,2">
+                                    <Ellipse Width="10" Height="10" Fill="#F43F5E" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <TextBlock x:Name="LegendOtherText" Text="Inne: 0" FontSize="11.5" Foreground="#E2E8F0"/>
+                                </StackPanel>
+                            </UniformGrid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- LISTA STRON Z PINEZKAMI -->
+                    <DockPanel Grid.Row="1">
+                        <TextBlock DockPanel.Dock="Top" Text="Strony z pytaniami uczniów" FontSize="12" FontWeight="Bold" Foreground="#4DB6AC" Margin="2,0,0,6"/>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="PagesSummaryPanel"/>
+                        </ScrollViewer>
+                    </DockPanel>
+
+                    <!-- SZCZEGÓŁY KLIKNIĘTEJ PINEZKI -->
+                    <Border Grid.Row="2" x:Name="SelectedPinCard" Background="#22252B" BorderBrush="#4DB6AC" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,10,0,0" Visibility="Collapsed">
+                        <StackPanel>
+                            <TextBlock x:Name="SelectedPinHeader" Text="Wybrana pinezka" FontSize="12.5" FontWeight="Bold" Foreground="#4DB6AC"/>
+                            <TextBlock x:Name="SelectedPinDetails" Text="" FontSize="11.5" Foreground="#E2E8F0" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                            <TextBlock x:Name="SelectedPinMeta" Text="" FontSize="10.5" Foreground="#94A3B8" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- DOLNY PASEK STATUSU -->
+        <Border Grid.Row="3" Background="#1E2025" BorderBrush="#2E3138" BorderThickness="0,1,0,0" Padding="14,8">
+            <Grid>
+                <TextBlock x:Name="StatusFooterText" Text="Kliknij pinezkę na PDF-ie, aby zobaczyć rozkład kategorii." FontSize="11.5" Foreground="#94A3B8" VerticalAlignment="Center"/>
+                <Button Content="Zamknij" Style="{StaticResource ToolbarBtn}" Width="96" Height="28" HorizontalAlignment="Right" Click="Close_Click"/>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

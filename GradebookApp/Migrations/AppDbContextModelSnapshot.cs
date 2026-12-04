@@ -843,11 +843,23 @@ namespace GradebookApp.Migrations
                     b.Property<int>("ActiveDaysCount")
                         .HasColumnType("INTEGER");
 
-                    b.Property<int>("EmberLevel")
-                        .HasColumnType("INTEGER");
+                    b.Property<double>("EmberLevel")
+                        .HasColumnType("REAL");
+
+                    b.Property<DateTime>("LastEvaluatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("LastFuelAt")
+                        .HasColumnType("TEXT");
 
                     b.Property<DateTime?>("LastHonestSessionAt")
                         .HasColumnType("TEXT");
+
+                    b.Property<double>("OptimalHoursTotal")
+                        .HasColumnType("REAL");
+
+                    b.Property<bool>("ReachedOptimalSinceZero")
+                        .HasColumnType("INTEGER");
 
                     b.Property<int>("StudentId")
                         .HasColumnType("INTEGER");
@@ -855,7 +867,16 @@ namespace GradebookApp.Migrations
                     b.Property<Guid>("SyncId")
                         .HasColumnType("TEXT");
 
+                    b.Property<double>("TotalHearthPoints")
+                        .HasColumnType("REAL");
+
                     b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<double>("WeeklyHearthPoints")
+                        .HasColumnType("REAL");
+
+                    b.Property<DateTime?>("WeeklyHearthWeekStart")
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
@@ -878,6 +899,9 @@ namespace GradebookApp.Migrations
                     b.Property<int?>("CompetencyId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("ConsecutiveCleanPasses")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("DisplayLabel")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -895,7 +919,13 @@ namespace GradebookApp.Migrations
                     b.Property<DateTime>("LastTriggeredAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("LifetimeErrors")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("OccurrencesCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("RelapseCount")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("StudentId")
@@ -907,8 +937,14 @@ namespace GradebookApp.Migrations
                     b.Property<int>("TamingStreak")
                         .HasColumnType("INTEGER");
 
+                    b.Property<double>("ThreatScore")
+                        .HasColumnType("REAL");
+
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("WasEverActive")
+                        .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
 

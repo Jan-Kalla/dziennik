@@ -22,6 +22,8 @@ namespace GradebookApp
         private Competency? _editingCompetency;
         private Mission? _selectedMission;
         private MissionTask? _editingMissionTask;
+        private bool _isUpdatingRegionUi;
+        private bool _isUpdatingMissionUi;
 
         private sealed class ClassFilterOption
         {
@@ -39,6 +41,13 @@ namespace GradebookApp
         {
             public int CompetencyId { get; set; }
             public int TopicOutpostId { get; set; }
+            public DifficultyLevel DifficultyLevel { get; set; } = DifficultyLevel.Level1;
+            public string DisplayLabel { get; set; } = string.Empty;
+        }
+
+        private sealed class TaskFormatOption
+        {
+            public MissionTaskFormat Format { get; set; }
             public string DisplayLabel { get; set; } = string.Empty;
         }
 
@@ -74,6 +83,14 @@ namespace GradebookApp
             public string LatestArenaDisplay { get; set; } = "—";
             public string LatestArenaTooltip { get; set; } = "Brak ukończonych sesji Areny Bossa.";
             public Brush LatestArenaForeground { get; set; } = new SolidColorBrush(Color.FromRgb(138, 138, 138));
+            public string HearthDisplay { get; set; } = "—";
+            public string HearthTooltip { get; set; } = "Brak danych o Palenisku (Żar 2.0).";
+            public Brush HearthForeground { get; set; } = new SolidColorBrush(Color.FromRgb(138, 138, 138));
+            public string WeakTrapsDisplay { get; set; } = "—";
+            public string WeakTrapsTooltip { get; set; } = "Brak krytycznych słabych punktów (Poziom 2–3).";
+            public Brush WeakTrapsForeground { get; set; } = new SolidColorBrush(Color.FromRgb(138, 138, 138));
+            public StudentEmber? Ember { get; set; }
+            public List<StudentErrorTrap> ErrorTraps { get; set; } = new List<StudentErrorTrap>();
             public List<StudentTelemetryFlag> StoredFlags { get; set; } = new List<StudentTelemetryFlag>();
             public List<AtlasDataService.DiscrepancyInsight> Discrepancies { get; set; } = new List<AtlasDataService.DiscrepancyInsight>();
             public List<RetakeRecon> Recons { get; set; } = new List<RetakeRecon>();
@@ -164,6 +181,14 @@ namespace GradebookApp
             filterItems.AddRange(_classes.Select(c => new ClassFilterOption { ClassId = c.Id, DisplayName = $"Klasa {c.Name}" }));
             ClassFilterComboBox.ItemsSource = filterItems;
             ClassFilterComboBox.SelectedIndex = 0;
+
+            var regionClassOptions = new List<ClassFilterOption>
+            {
+                new ClassFilterOption { ClassId = null, DisplayName = "Wszystkie klasy (globalne)" }
+            };
+            regionClassOptions.AddRange(_classes.Select(c => new ClassFilterOption { ClassId = c.Id, DisplayName = $"Klasa {c.Name}" }));
+            RegionClassCombo.ItemsSource = regionClassOptions;
+            RegionClassCombo.SelectedIndex = 0;
 
             RodoClassCombo.ItemsSource = _classes;
             if (_classes.Any()) RodoClassCombo.SelectedIndex = 0;
@@ -259,6 +284,7 @@ namespace GradebookApp
 
             foreach (var r in regions)
             {
+                string classSuffix = r.SchoolClass != null ? $" [{r.SchoolClass.Name}]" : " [Globalny]";
                 string frozenSuffix = r.IsEffectivelyFrozen ? " [❄ ZAMROŻONY]" : "";
                 string linearSuffix = r.EnforceLinearOrder ? " [🔒 liniowy]" : "";
                 string examSuffix = r.SummaryWrittenWork?.DateWritten != null
@@ -270,7 +296,7 @@ namespace GradebookApp
                     NodeType = "Region",
                     Id = r.Id,
                     Icon = r.IsEffectivelyFrozen ? "❄" : "🗺",
-                    DisplayLabel = $"{r.Name}{examSuffix}{linearSuffix}{frozenSuffix}",
+                    DisplayLabel = $"{r.Name}{classSuffix}{examSuffix}{linearSuffix}{frozenSuffix}",
                     LabelBrush = r.IsEffectivelyFrozen ? new SolidColorBrush(Color.FromRgb(128, 222, 234)) : new SolidColorBrush(Color.FromRgb(77, 182, 172)),
                     LabelWeight = FontWeights.Bold,
                     Entity = r
@@ -332,45 +358,46 @@ namespace GradebookApp
 
             if (_selectedTreeNode.NodeType == "Region" && _selectedTreeNode.Entity is UnitRegion region)
             {
-                RegionEditorPanel.Visibility = Visibility.Visible;
-                RegionNameBox.Text = region.Name;
-                RegionDescBox.Text = region.Description ?? "";
-                RegionFreezeDatePicker.SelectedDate = region.FreezeAtDate?.ToLocalTime();
-                RegionIsFrozenCheck.IsChecked = region.IsFrozen;
-                RegionEnforceLinearOrderCheck.IsChecked = region.EnforceLinearOrder;
-
-                // Załaduj sprawdziany do ComboBoxa
-                using var db = new AppDbContext();
-                var worksQuery = db.WrittenWorks.AsQueryable();
-                if (region.SchoolClassId.HasValue) worksQuery = worksQuery.Where(w => w.SchoolClassId == region.SchoolClassId.Value);
-                else if (SelectedFilterClassId.HasValue) worksQuery = worksQuery.Where(w => w.SchoolClassId == SelectedFilterClassId.Value);
-
-                var options = new List<SummaryWorkOption>
+                _isUpdatingRegionUi = true;
+                try
                 {
-                    new SummaryWorkOption { WrittenWorkId = null, DisplayName = "(brak powiązanego sprawdzianu)" }
-                };
-                options.AddRange(worksQuery
-                    .OrderByDescending(w => w.DateWritten)
-                    .ToList()
-                    .Select(w => new SummaryWorkOption
+                    RegionEditorPanel.Visibility = Visibility.Visible;
+                    RegionNameBox.Text = region.Name;
+                    RegionDescBox.Text = region.Description ?? "";
+                    RegionFreezeDatePicker.SelectedDate = region.FreezeAtDate?.ToLocalTime();
+                    RegionIsFrozenCheck.IsChecked = region.IsFrozen;
+                    RegionEnforceLinearOrderCheck.IsChecked = region.EnforceLinearOrder;
+
+                    RegionFreezeStatusText.Text = region.IsEffectivelyFrozen
+                        ? "❄ Status: ZAMROŻONY"
+                        : "✓ Status: Aktywny";
+                    RegionFreezeStatusText.Foreground = region.IsEffectivelyFrozen
+                        ? new SolidColorBrush(Color.FromRgb(128, 222, 234))
+                        : new SolidColorBrush(Color.FromRgb(128, 203, 196));
+
+                    if (RegionClassCombo.ItemsSource is List<ClassFilterOption> classOpts)
                     {
-                        WrittenWorkId = w.Id,
-                        DisplayName = $"{w.Title} ({w.WorkType}, {(w.DateWritten.HasValue ? w.DateWritten.Value.ToString("dd.MM.yyyy") : "brak daty")})"
-                    }));
+                        RegionClassCombo.SelectedItem =
+                            classOpts.FirstOrDefault(o => o.ClassId == region.SchoolClassId) ?? classOpts[0];
+                    }
 
-                RegionSummaryWorkCombo.ItemsSource = options;
-                RegionSummaryWorkCombo.SelectedItem = options.FirstOrDefault(o => o.WrittenWorkId == region.SummaryWrittenWorkId) ?? options[0];
+                    PopulateRegionSummaryWorks(region.SchoolClassId, region.SummaryWrittenWorkId);
 
-                // Etap 3: ustaw domyślną klasę w sekcji Ekspedycji Klasowej i załaduj podgląd
-                int? preferredClassId = region.SchoolClassId ?? SelectedFilterClassId;
-                var preferredClass = preferredClassId.HasValue
-                    ? _classes.FirstOrDefault(c => c.Id == preferredClassId.Value)
-                    : _classes.FirstOrDefault();
-                if (preferredClass != null)
-                {
-                    RegionExpeditionClassCombo.SelectedItem = preferredClass;
+                    // Etap 3: ustaw domyślną klasę w sekcji Ekspedycji Klasowej i załaduj podgląd
+                    int? preferredClassId = region.SchoolClassId ?? SelectedFilterClassId;
+                    var preferredClass = preferredClassId.HasValue
+                        ? _classes.FirstOrDefault(c => c.Id == preferredClassId.Value)
+                        : _classes.FirstOrDefault();
+                    if (preferredClass != null)
+                    {
+                        RegionExpeditionClassCombo.SelectedItem = preferredClass;
+                    }
+                    LoadRegionExpeditionPanel(region);
                 }
-                LoadRegionExpeditionPanel(region);
+                finally
+                {
+                    _isUpdatingRegionUi = false;
+                }
             }
             else if (_selectedTreeNode.NodeType == "Chapter" && _selectedTreeNode.Entity is ChapterZone chapter)
             {
@@ -451,11 +478,62 @@ namespace GradebookApp
             ReloadAllData();
         }
 
+        private void PopulateRegionSummaryWorks(int? regionSchoolClassId, int? selectedWorkId)
+        {
+            using var db = new AppDbContext();
+            var worksQuery = db.WrittenWorks.Include(w => w.SchoolClass).AsQueryable();
+            if (regionSchoolClassId.HasValue)
+            {
+                worksQuery = worksQuery.Where(w => w.SchoolClassId == regionSchoolClassId.Value);
+            }
+            else if (SelectedFilterClassId.HasValue)
+            {
+                worksQuery = worksQuery.Where(w => w.SchoolClassId == SelectedFilterClassId.Value);
+            }
+
+            var options = new List<SummaryWorkOption>
+            {
+                new SummaryWorkOption { WrittenWorkId = null, DisplayName = "(brak powiązanego sprawdzianu)" }
+            };
+            options.AddRange(worksQuery
+                .OrderByDescending(w => w.DateWritten)
+                .ToList()
+                .Select(w => new SummaryWorkOption
+                {
+                    WrittenWorkId = w.Id,
+                    DisplayName = $"{(w.SchoolClass != null ? $"[{w.SchoolClass.Name}] " : "")}{w.Title} ({w.WorkType}, {(w.DateWritten.HasValue ? w.DateWritten.Value.ToString("dd.MM.yyyy") : "brak daty")})"
+                }));
+
+            RegionSummaryWorkCombo.ItemsSource = options;
+            RegionSummaryWorkCombo.SelectedItem = options.FirstOrDefault(o => o.WrittenWorkId == selectedWorkId) ?? options[0];
+        }
+
+        private void RegionClassCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || _isUpdatingRegionUi) return;
+            if (_selectedTreeNode?.Entity is not UnitRegion region) return;
+
+            int? chosenClassId = (RegionClassCombo.SelectedItem as ClassFilterOption)?.ClassId;
+            int? currentWorkId = (RegionSummaryWorkCombo.SelectedItem as SummaryWorkOption)?.WrittenWorkId;
+            PopulateRegionSummaryWorks(chosenClassId, currentWorkId);
+
+            if (chosenClassId.HasValue)
+            {
+                var sc = _classes.FirstOrDefault(c => c.Id == chosenClassId.Value);
+                if (sc != null)
+                {
+                    RegionExpeditionClassCombo.SelectedItem = sc;
+                    LoadRegionExpeditionPanel(region);
+                }
+            }
+        }
+
         private void SaveRegion_Click(object sender, RoutedEventArgs e)
         {
             if (_selectedTreeNode?.Entity is not UnitRegion region) return;
             region.Name = string.IsNullOrWhiteSpace(RegionNameBox.Text) ? "Dział" : RegionNameBox.Text.Trim();
             region.Description = string.IsNullOrWhiteSpace(RegionDescBox.Text) ? null : RegionDescBox.Text.Trim();
+            region.SchoolClassId = (RegionClassCombo.SelectedItem as ClassFilterOption)?.ClassId;
             region.SummaryWrittenWorkId = (RegionSummaryWorkCombo.SelectedItem as SummaryWorkOption)?.WrittenWorkId;
             region.FreezeAtDate = RegionFreezeDatePicker.SelectedDate?.ToUniversalTime();
             bool frozen = RegionIsFrozenCheck.IsChecked == true;
@@ -809,9 +887,19 @@ namespace GradebookApp
             {
                 CompetencyId = c.Id,
                 TopicOutpostId = c.TopicOutpostId,
+                DifficultyLevel = c.DifficultyLevel,
                 DisplayLabel = $"[{c.Code}] {c.Name} (Poz. {(int)c.DifficultyLevel})"
             }).ToList();
-            MissionCompetencyCombo.ItemsSource = compOptions;
+            _isUpdatingMissionUi = true;
+            try
+            {
+                MissionCompetencyCombo.ItemsSource = compOptions;
+                ApplyMissionTypeToTaskFormat(autoFillTypeBTemplate: false);
+            }
+            finally
+            {
+                _isUpdatingMissionUi = false;
+            }
 
             var regions = _atlasService.GetAtlasTree(SelectedFilterClassId);
             var missions = regions
@@ -840,25 +928,172 @@ namespace GradebookApp
             _selectedMission = _atlasService.GetMissionWithTasks(opt.Mission.Id);
             if (_selectedMission == null) return;
 
-            MissionTitleBox.Text = _selectedMission.Title;
-            SelectComboByTag(MissionTypeCombo, ((int)_selectedMission.MissionType).ToString());
-            SelectComboByTag(MissionLevelCombo, ((int)_selectedMission.DifficultyLevel).ToString());
-            MissionPageFromBox.Text = _selectedMission.PageFrom?.ToString() ?? "";
-            MissionPageToBox.Text = _selectedMission.PageTo?.ToString() ?? "";
-            MissionIsOnExamCheck.IsChecked = _selectedMission.IsOnExam;
-            MissionIsPublishedCheck.IsChecked = _selectedMission.IsPublished;
-
-            if (MissionCompetencyCombo.ItemsSource is List<CompetencyComboOption> comps)
+            _isUpdatingMissionUi = true;
+            try
             {
-                MissionCompetencyCombo.SelectedItem = comps.FirstOrDefault(c => c.CompetencyId == _selectedMission.CompetencyId);
+                MissionTitleBox.Text = _selectedMission.Title;
+                SelectComboByTag(MissionTypeCombo, ((int)_selectedMission.MissionType).ToString());
+                SelectComboByTag(MissionLevelCombo, ((int)_selectedMission.DifficultyLevel).ToString());
+                MissionPageFromBox.Text = _selectedMission.PageFrom?.ToString() ?? "";
+                MissionPageToBox.Text = _selectedMission.PageTo?.ToString() ?? "";
+                MissionIsOnExamCheck.IsChecked = _selectedMission.IsOnExam;
+                MissionIsPublishedCheck.IsChecked = _selectedMission.IsPublished;
+
+                if (MissionCompetencyCombo.ItemsSource is List<CompetencyComboOption> comps)
+                {
+                    MissionCompetencyCombo.SelectedItem = comps.FirstOrDefault(c => c.CompetencyId == _selectedMission.CompetencyId);
+                }
+                if (MissionPdfCombo.ItemsSource is List<PdfMaterial> pdfs)
+                {
+                    MissionPdfCombo.SelectedItem = pdfs.FirstOrDefault(p => p.Id == (_selectedMission.PdfMaterialId ?? 0)) ?? pdfs[0];
+                }
+
+                MissionTasksGrid.ItemsSource = _selectedMission.Tasks;
+                ClearMissionTaskForm();
             }
-            if (MissionPdfCombo.ItemsSource is List<PdfMaterial> pdfs)
+            finally
             {
-                MissionPdfCombo.SelectedItem = pdfs.FirstOrDefault(p => p.Id == (_selectedMission.PdfMaterialId ?? 0)) ?? pdfs[0];
+                _isUpdatingMissionUi = false;
+            }
+        }
+
+        private void MissionCompetencyCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || _isUpdatingMissionUi) return;
+            if (MissionCompetencyCombo.SelectedItem is CompetencyComboOption compOpt)
+            {
+                SelectComboByTag(MissionLevelCombo, ((int)compOpt.DifficultyLevel).ToString());
+            }
+        }
+
+        private void MissionTypeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || _isUpdatingMissionUi) return;
+            ApplyMissionTypeToTaskFormat(autoFillTypeBTemplate: true);
+        }
+
+        private void TaskFormatCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            UpdateTaskEditorFieldsVisibility();
+            if (!_isUpdatingMissionUi &&
+                GetSelectedTaskFormat() == MissionTaskFormat.NotebookCheckpoint &&
+                string.IsNullOrWhiteSpace(TaskPayloadJsonBox.Text))
+            {
+                TaskPayloadJsonBox.Text = BuildDefaultPayloadTemplate(MissionTaskFormat.NotebookCheckpoint);
+            }
+        }
+
+        private static List<TaskFormatOption> GetAllowedTaskFormatsForMissionType(MissionType missionType) => missionType switch
+        {
+            MissionType.TypeA_Material => new List<TaskFormatOption>
+            {
+                new() { Format = MissionTaskFormat.ComprehensionQuestion, DisplayLabel = "1. Typ A — Pytanie ze zrozumienia PDF" }
+            },
+            MissionType.TypeB_NotebookCheckpoints => new List<TaskFormatOption>
+            {
+                new() { Format = MissionTaskFormat.NotebookCheckpoint, DisplayLabel = "2. Typ B — Checkpointy zeszytowe" }
+            },
+            _ => new List<TaskFormatOption>
+            {
+                new() { Format = MissionTaskFormat.NumericCheckpoint, DisplayLabel = "C1 — NumericCheckpoint" },
+                new() { Format = MissionTaskFormat.StepOrderOrErrorDetection, DisplayLabel = "C2 — Kolejność / Błąd" },
+                new() { Format = MissionTaskFormat.MultipleChoiceWithErrorTags, DisplayLabel = "C3 — ABCD z errorTag" }
+            }
+        };
+
+        private static string FormatLabelForTaskFormat(MissionTaskFormat fmt) => fmt switch
+        {
+            MissionTaskFormat.ComprehensionQuestion => "1. Typ A — Pytanie ze zrozumienia PDF",
+            MissionTaskFormat.NotebookCheckpoint => "2. Typ B — Checkpointy zeszytowe",
+            MissionTaskFormat.NumericCheckpoint => "C1 — NumericCheckpoint",
+            MissionTaskFormat.StepOrderOrErrorDetection => "C2 — Kolejność / Błąd",
+            _ => "C3 — ABCD z errorTag"
+        };
+
+        private MissionTaskFormat GetSelectedTaskFormat()
+        {
+            if (TaskFormatCombo?.SelectedItem is TaskFormatOption opt)
+            {
+                return opt.Format;
+            }
+            var mType = (MissionType)GetComboTagInt(MissionTypeCombo, 3);
+            return mType switch
+            {
+                MissionType.TypeA_Material => MissionTaskFormat.ComprehensionQuestion,
+                MissionType.TypeB_NotebookCheckpoints => MissionTaskFormat.NotebookCheckpoint,
+                _ => MissionTaskFormat.NumericCheckpoint
+            };
+        }
+
+        private void ApplyMissionTypeToTaskFormat(bool autoFillTypeBTemplate, MissionTaskFormat? forcedFormat = null)
+        {
+            if (TaskFormatCombo == null || MissionTypeCombo == null) return;
+
+            var mType = (MissionType)GetComboTagInt(MissionTypeCombo, 3);
+            var allowed = GetAllowedTaskFormatsForMissionType(mType);
+
+            if (forcedFormat.HasValue && !allowed.Any(a => a.Format == forcedFormat.Value))
+            {
+                allowed.Add(new TaskFormatOption
+                {
+                    Format = forcedFormat.Value,
+                    DisplayLabel = $"{FormatLabelForTaskFormat(forcedFormat.Value)} (zapisany format)"
+                });
             }
 
-            MissionTasksGrid.ItemsSource = _selectedMission.Tasks;
-            ClearMissionTaskForm();
+            var currentSelected = (TaskFormatCombo.SelectedItem as TaskFormatOption)?.Format;
+            var targetFormat = forcedFormat
+                ?? (currentSelected.HasValue && allowed.Any(a => a.Format == currentSelected.Value)
+                    ? currentSelected.Value
+                    : allowed[0].Format);
+
+            bool prevUpdating = _isUpdatingMissionUi;
+            _isUpdatingMissionUi = true;
+            try
+            {
+                TaskFormatCombo.ItemsSource = allowed;
+                TaskFormatCombo.SelectedItem = allowed.FirstOrDefault(a => a.Format == targetFormat) ?? allowed[0];
+                TaskFormatCombo.IsEnabled = allowed.Count > 1;
+            }
+            finally
+            {
+                _isUpdatingMissionUi = prevUpdating;
+            }
+
+            UpdateTaskEditorFieldsVisibility();
+
+            if (autoFillTypeBTemplate &&
+                targetFormat == MissionTaskFormat.NotebookCheckpoint &&
+                string.IsNullOrWhiteSpace(TaskPayloadJsonBox.Text))
+            {
+                TaskPayloadJsonBox.Text = BuildDefaultPayloadTemplate(MissionTaskFormat.NotebookCheckpoint);
+            }
+        }
+
+        private void UpdateTaskEditorFieldsVisibility()
+        {
+            if (TaskPdfRefPanel == null || TaskExpectedAnswerPanel == null || TaskTolerancePanel == null) return;
+
+            var fmt = GetSelectedTaskFormat();
+            bool isTypeB = fmt == MissionTaskFormat.NotebookCheckpoint;
+            bool isC1 = fmt == MissionTaskFormat.NumericCheckpoint;
+
+            TaskPdfRefPanel.Visibility = isTypeB ? Visibility.Visible : Visibility.Collapsed;
+            TaskExpectedAnswerPanel.Visibility = isC1 ? Visibility.Visible : Visibility.Collapsed;
+            TaskTolerancePanel.Visibility = isC1 ? Visibility.Visible : Visibility.Collapsed;
+
+            if (TaskPayloadLabel != null)
+            {
+                TaskPayloadLabel.Text = fmt switch
+                {
+                    MissionTaskFormat.ComprehensionQuestion => "PayloadJson (Typ A — opcje A/B lub słowa kluczowe ze zrozumienia PDF):",
+                    MissionTaskFormat.NotebookCheckpoint => "PayloadJson (Typ B — lista checkpointów zeszytowych, np. Delta → x1 → x2):",
+                    MissionTaskFormat.NumericCheckpoint => "PayloadJson (C1 — opcjonalne akceptowane wyrażenia i jednostka):",
+                    MissionTaskFormat.StepOrderOrErrorDetection => "PayloadJson (C2 — kroki rozwiązania: mode \"order\" lub \"error_detection\"):",
+                    _ => "PayloadJson (C3 — opcje ABCD z errorTag pod Bestiariusz):"
+                };
+            }
         }
 
         private void NewMission_Click(object sender, RoutedEventArgs e)
@@ -959,14 +1194,30 @@ namespace GradebookApp
             }
         }
 
-        private void DeletePdfMaterial_Click(object sender, RoutedEventArgs e)
+        private async void DeletePdfMaterial_Click(object sender, RoutedEventArgs e)
         {
             if (PdfMaterialsListBox.SelectedItem is not PdfMaterial pdf) return;
-            if (MessageBox.Show($"Usunąć materiał PDF '{pdf.Title}' z Atlasu?", "Potwierdzenie", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            if (MessageBox.Show($"Usunąć materiał PDF '{pdf.Title}' z Atlasu (oraz z chmury Storage)?", "Potwierdzenie", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
+
+            Guid deletedSyncId = pdf.SyncId;
+            string? deletedCloudUrl = pdf.CloudStorageUrl;
 
             _atlasService.DeletePdfMaterial(pdf.Id);
             LoadMissionsAndPdfsTab();
+
+            try
+            {
+                var sync = new CloudSyncService();
+                if (sync.IsConfigured)
+                {
+                    await sync.DeleteAtlasPdfFromStorageAsync(deletedSyncId, deletedCloudUrl);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[AtlasManager] Nie udało się natychmiast usunąć PDF z Storage (posprząta kolejna synchronizacja): {ex.Message}");
+            }
         }
 
         private void ShowMarginHeatmap_Click(object sender, RoutedEventArgs e)
@@ -984,221 +1235,35 @@ namespace GradebookApp
                 ? _classes.FirstOrDefault(c => c.Id == SelectedFilterClassId.Value)?.Name
                 : null;
 
-            var win = new Window
+            var win = new MarginHeatmapWindow(pdf, _atlasService, selectedClassName)
             {
-                Title = $"Heatmapa Marginesu — {pdf.Title}",
-                Width = 650,
-                Height = 520,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Owner = this,
-                Background = new SolidColorBrush(Color.FromRgb(30, 30, 30)),
-                Foreground = new SolidColorBrush(Color.FromRgb(224, 224, 224))
+                Owner = this
             };
-
-            var root = new Grid { Margin = new Thickness(14) };
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-            var headerGrid = new Grid { Margin = new Thickness(0, 0, 0, 10) };
-            headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var headerStack = new StackPanel();
-            headerStack.Children.Add(new TextBlock
-            {
-                Text = $"📍 {pdf.Title}",
-                FontSize = 16,
-                FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(Color.FromRgb(77, 182, 172))
-            });
-            headerStack.Children.Add(new TextBlock
-            {
-                Text = "100% anonimowy rozkład pytań klasy z widoku atlas_margin_heatmap_view (brak danych identyfikujących uczniów).",
-                FontSize = 12,
-                Foreground = new SolidColorBrush(Color.FromRgb(170, 170, 170)),
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 2, 0, 0)
-            });
-            Grid.SetColumn(headerStack, 0);
-            headerGrid.Children.Add(headerStack);
-
-            var refreshBtn = new Button
-            {
-                Content = "☁ Odśwież z chmury",
-                Height = 28,
-                Padding = new Thickness(12, 0, 12, 0),
-                Background = new SolidColorBrush(Color.FromRgb(0, 105, 92)),
-                Foreground = Brushes.White,
-                FontWeight = FontWeights.SemiBold,
-                BorderThickness = new Thickness(0),
-                Cursor = Cursors.Hand,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            Grid.SetColumn(refreshBtn, 1);
-            headerGrid.Children.Add(refreshBtn);
-            Grid.SetRow(headerGrid, 0);
-            root.Children.Add(headerGrid);
-
-            var contentPanel = new StackPanel();
-            var scroll = new ScrollViewer
-            {
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                Content = contentPanel,
-                Background = new SolidColorBrush(Color.FromRgb(37, 37, 38)),
-                Padding = new Thickness(10)
-            };
-            Grid.SetRow(scroll, 1);
-            root.Children.Add(scroll);
-
-            void RenderHeatmap()
-            {
-                contentPanel.Children.Clear();
-                var clusters = _atlasService.GetMarginHeatmapForPdf(pdf, selectedClassName);
-                if (!clusters.Any())
-                {
-                    contentPanel.Children.Add(new TextBlock
-                    {
-                        Text = "Brak zarejestrowanych pinezek dla tego PDF-a.\nGdy uczniowie oznaczą niezrozumiałe fragmenty w MatApp, po synchronizacji pojawią się tutaj zbiorcze statystyki stron.",
-                        Foreground = new SolidColorBrush(Color.FromRgb(160, 160, 160)),
-                        TextWrapping = TextWrapping.Wrap,
-                        Margin = new Thickness(6, 18, 6, 6),
-                        FontStyle = FontStyles.Italic
-                    });
-                    return;
-                }
-
-                var pageGroups = clusters
-                    .GroupBy(c => c.PageNumber)
-                    .Select(g => new
-                    {
-                        PageNumber = g.Key,
-                        TotalPins = g.Sum(x => x.PinCount),
-                        FormulaCount = g.Sum(x => x.FormulaCount),
-                        TransitionCount = g.Sum(x => x.TransitionCount),
-                        DefinitionCount = g.Sum(x => x.DefinitionCount),
-                        Clusters = g.OrderByDescending(x => x.PinCount).ThenBy(x => x.CenterYPercent).ToList()
-                    })
-                    .OrderByDescending(x => x.TotalPins)
-                    .ThenBy(x => x.PageNumber)
-                    .ToList();
-
-                foreach (var pg in pageGroups)
-                {
-                    var card = new Border
-                    {
-                        Background = new SolidColorBrush(Color.FromRgb(30, 30, 30)),
-                        BorderBrush = new SolidColorBrush(Color.FromRgb(62, 62, 66)),
-                        BorderThickness = new Thickness(1),
-                        CornerRadius = new CornerRadius(6),
-                        Padding = new Thickness(10),
-                        Margin = new Thickness(0, 0, 0, 8)
-                    };
-
-                    var stack = new StackPanel();
-                    string pinWord = pg.TotalPins == 1 ? "pinezka" : (pg.TotalPins >= 2 && pg.TotalPins <= 4 ? "pinezki" : "pinezek");
-                    stack.Children.Add(new TextBlock
-                    {
-                        Text = $"Strona {pg.PageNumber} — {pg.TotalPins} {pinWord}",
-                        FontSize = 14,
-                        FontWeight = FontWeights.Bold,
-                        Foreground = new SolidColorBrush(Color.FromRgb(255, 183, 77))
-                    });
-
-                    var catParts = new List<string>();
-                    if (pg.FormulaCount > 0) catParts.Add($"Wzór: {pg.FormulaCount}");
-                    if (pg.TransitionCount > 0) catParts.Add($"Przejście: {pg.TransitionCount}");
-                    if (pg.DefinitionCount > 0) catParts.Add($"Definicja: {pg.DefinitionCount}");
-                    int otherCount = pg.TotalPins - pg.FormulaCount - pg.TransitionCount - pg.DefinitionCount;
-                    if (otherCount > 0) catParts.Add($"Inne: {otherCount}");
-
-                    if (catParts.Any())
-                    {
-                        stack.Children.Add(new TextBlock
-                        {
-                            Text = string.Join("  •  ", catParts),
-                            FontSize = 11.5,
-                            Foreground = new SolidColorBrush(Color.FromRgb(128, 222, 234)),
-                            Margin = new Thickness(0, 2, 0, 6)
-                        });
-                    }
-
-                    foreach (var cl in pg.Clusters)
-                    {
-                        string zoneLabel = cl.CenterYPercent < 33 ? "Góra strony" : cl.CenterYPercent < 67 ? "Środek strony" : "Dół strony";
-                        string anchorPart = !string.IsNullOrWhiteSpace(cl.ParagraphAnchor) ? $" ({cl.ParagraphAnchor})" : "";
-                        string clWord = cl.PinCount == 1 ? "pinezka" : (cl.PinCount >= 2 && cl.PinCount <= 4 ? "pinezki" : "pinezek");
-                        stack.Children.Add(new TextBlock
-                        {
-                            Text = $"  • {zoneLabel} [y≈{Math.Round(cl.CenterYPercent)}%, x≈{Math.Round(cl.CenterXPercent)}%]{anchorPart} — {cl.PinCount} {clWord} (klasa {cl.ClassName})",
-                            FontSize = 12,
-                            Foreground = new SolidColorBrush(Color.FromRgb(210, 210, 210)),
-                            Margin = new Thickness(0, 1, 0, 1),
-                            TextWrapping = TextWrapping.Wrap
-                        });
-                    }
-
-                    card.Child = stack;
-                    contentPanel.Children.Add(card);
-                }
-            }
-
-            refreshBtn.Click += async (_, _) =>
-            {
-                refreshBtn.IsEnabled = false;
-                refreshBtn.Content = "Pobieranie...";
-                try
-                {
-                    var sync = new CloudSyncService();
-                    if (sync.IsConfigured)
-                    {
-                        await sync.FetchAtlasMarginHeatmapAsync();
-                    }
-                    RenderHeatmap();
-                }
-                catch (Exception ex)
-                {
-                    MessageBox.Show($"Nie udało się odświeżyć heatmapy z chmury: {ex.Message}", "Błąd sieci", MessageBoxButton.OK, MessageBoxImage.Warning);
-                }
-                finally
-                {
-                    refreshBtn.IsEnabled = true;
-                    refreshBtn.Content = "☁ Odśwież z chmury";
-                }
-            };
-
-            var closeBtn = new Button
-            {
-                Content = "Zamknij",
-                Width = 100,
-                Height = 28,
-                HorizontalAlignment = HorizontalAlignment.Right,
-                Margin = new Thickness(0, 10, 0, 0),
-                Cursor = Cursors.Hand
-            };
-            closeBtn.Click += (_, _) => win.Close();
-            Grid.SetRow(closeBtn, 2);
-            root.Children.Add(closeBtn);
-
-            RenderHeatmap();
-            win.Content = root;
             win.ShowDialog();
         }
 
         private void MissionTasksGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (MissionTasksGrid.SelectedItem is not MissionTask task) return;
-            _editingMissionTask = task;
-            SelectComboByTag(TaskFormatCombo, ((int)task.TaskFormat).ToString());
-            TaskPdfRefBox.Text = task.PdfTaskReference ?? "";
-            TaskExpectedAnswerBox.Text = task.ExpectedAnswer ?? "";
-            TaskToleranceBox.Text = task.NumericTolerance?.ToString(CultureInfo.InvariantCulture) ?? "0.01";
-            TaskPromptBox.Text = task.Prompt;
-            TaskPayloadJsonBox.Text = task.PayloadJson ?? "";
-            TaskHint1Box.Text = task.HintLevel1_Direction ?? "";
-            TaskHint2Box.Text = task.HintLevel2_FormulaOrStep ?? "";
-            TaskHint3Box.Text = task.HintLevel3_WorkedExample ?? "";
-            PopulateMicroCheckForm(task.MicroCheckJson);
+            _isUpdatingMissionUi = true;
+            try
+            {
+                _editingMissionTask = task;
+                TaskPdfRefBox.Text = task.PdfTaskReference ?? "";
+                TaskExpectedAnswerBox.Text = task.ExpectedAnswer ?? "";
+                TaskToleranceBox.Text = task.NumericTolerance?.ToString(CultureInfo.InvariantCulture) ?? "0.01";
+                TaskPromptBox.Text = task.Prompt;
+                TaskPayloadJsonBox.Text = task.PayloadJson ?? "";
+                TaskHint1Box.Text = task.HintLevel1_Direction ?? "";
+                TaskHint2Box.Text = task.HintLevel2_FormulaOrStep ?? "";
+                TaskHint3Box.Text = task.HintLevel3_WorkedExample ?? "";
+                PopulateMicroCheckForm(task.MicroCheckJson);
+                ApplyMissionTypeToTaskFormat(autoFillTypeBTemplate: false, forcedFormat: task.TaskFormat);
+            }
+            finally
+            {
+                _isUpdatingMissionUi = false;
+            }
         }
 
         private void PopulateMicroCheckForm(string? microCheckJson)
@@ -1298,61 +1363,63 @@ namespace GradebookApp
             TaskHint2Box.Text = "";
             TaskHint3Box.Text = "";
             ClearMicroCheckForm();
+            ApplyMissionTypeToTaskFormat(autoFillTypeBTemplate: true);
         }
 
         private void ClearMissionTaskForm_Click(object sender, RoutedEventArgs e) => ClearMissionTaskForm();
 
+        private static string BuildDefaultPayloadTemplate(MissionTaskFormat fmt) => fmt switch
+        {
+            MissionTaskFormat.ComprehensionQuestion => AtlasDataService.SerializePayload(new ComprehensionQuestionPayloadDto
+            {
+                Options = new List<MultipleChoiceOptionDto>
+                {
+                    new() { Key = "A", Text = "Poprawny wniosek z tekstu", IsCorrect = true },
+                    new() { Key = "B", Text = "Błędny wniosek", IsCorrect = false, ErrorTag = "ERR_CONCEPT" }
+                },
+                Explanation = "Wynika bezpośrednio z definicji na podanej stronie PDF."
+            }),
+            MissionTaskFormat.NotebookCheckpoint => AtlasDataService.SerializePayload(new NotebookCheckpointsPayloadDto
+            {
+                Checkpoints = new List<NotebookCheckpointStepDto>
+                {
+                    new() { Order = 1, Label = "Delta (Δ)", ExpectedValue = "16", Tolerance = 0.01, IsFinal = false },
+                    new() { Order = 2, Label = "x1", ExpectedValue = "-1", Tolerance = 0.01, IsFinal = false },
+                    new() { Order = 3, Label = "x2", ExpectedValue = "3", Tolerance = 0.01, IsFinal = true }
+                }
+            }),
+            MissionTaskFormat.NumericCheckpoint => AtlasDataService.SerializePayload(new NumericCheckpointPayloadDto
+            {
+                AcceptedExpressions = new List<string> { "3/4", "0.75" },
+                Unit = null,
+                RequireExactForm = false
+            }),
+            MissionTaskFormat.StepOrderOrErrorDetection => AtlasDataService.SerializePayload(new StepOrderOrErrorDetectionPayloadDto
+            {
+                Mode = "error_detection",
+                Steps = new List<StepOrderOrErrorItemDto>
+                {
+                    new() { Id = "s1", Text = "2(x - 3) = 10", CorrectOrder = 1, IsErrorLine = false },
+                    new() { Id = "s2", Text = "2x - 3 = 10", CorrectOrder = 2, IsErrorLine = true, ErrorTag = "ERR_DISTRIBUTIVE", CorrectionHint = "Zapomniano pomnożyć -3 przez 2." },
+                    new() { Id = "s3", Text = "2x = 13", CorrectOrder = 3, IsErrorLine = false }
+                }
+            }),
+            _ => AtlasDataService.SerializePayload(new MultipleChoiceWithErrorTagsPayloadDto
+            {
+                AllowMultipleCorrect = false,
+                Options = new List<MultipleChoiceOptionDto>
+                {
+                    new() { Key = "A", Text = "Poprawna odpowiedź", IsCorrect = true },
+                    new() { Key = "B", Text = "Błąd znaku", IsCorrect = false, ErrorTag = "ERR_SIGN", Feedback = "Sprawdź znak przy przenoszeniu na drugą stronę." },
+                    new() { Key = "C", Text = "Błąd wzoru skróconego mnożenia", IsCorrect = false, ErrorTag = "ERR_FORMULA" },
+                    new() { Key = "D", Text = "Błąd rachunkowy", IsCorrect = false, ErrorTag = "ERR_ARITHMETIC" }
+                }
+            })
+        };
+
         private void InsertPayloadTemplate_Click(object sender, RoutedEventArgs e)
         {
-            var fmt = (MissionTaskFormat)GetComboTagInt(TaskFormatCombo, 3);
-            TaskPayloadJsonBox.Text = fmt switch
-            {
-                MissionTaskFormat.ComprehensionQuestion => AtlasDataService.SerializePayload(new ComprehensionQuestionPayloadDto
-                {
-                    Options = new List<MultipleChoiceOptionDto>
-                    {
-                        new() { Key = "A", Text = "Poprawny wniosek z tekstu", IsCorrect = true },
-                        new() { Key = "B", Text = "Błędny wniosek", IsCorrect = false, ErrorTag = "ERR_CONCEPT" }
-                    },
-                    Explanation = "Wynika bezpośrednio z definicji na podanej stronie PDF."
-                }),
-                MissionTaskFormat.NotebookCheckpoint => AtlasDataService.SerializePayload(new NotebookCheckpointsPayloadDto
-                {
-                    Checkpoints = new List<NotebookCheckpointStepDto>
-                    {
-                        new() { Order = 1, Label = "Delta (Δ)", ExpectedValue = "16", Tolerance = 0.01, IsFinal = false },
-                        new() { Order = 2, Label = "x1", ExpectedValue = "-1", Tolerance = 0.01, IsFinal = false },
-                        new() { Order = 3, Label = "x2", ExpectedValue = "3", Tolerance = 0.01, IsFinal = true }
-                    }
-                }),
-                MissionTaskFormat.NumericCheckpoint => AtlasDataService.SerializePayload(new NumericCheckpointPayloadDto
-                {
-                    AcceptedExpressions = new List<string> { "3/4", "0.75" },
-                    Unit = null,
-                    RequireExactForm = false
-                }),
-                MissionTaskFormat.StepOrderOrErrorDetection => AtlasDataService.SerializePayload(new StepOrderOrErrorDetectionPayloadDto
-                {
-                    Mode = "error_detection",
-                    Steps = new List<StepOrderOrErrorItemDto>
-                    {
-                        new() { Id = "s1", Text = "2(x - 3) = 10", CorrectOrder = 1, IsErrorLine = false },
-                        new() { Id = "s2", Text = "2x - 3 = 10", CorrectOrder = 2, IsErrorLine = true, ErrorTag = "ERR_DISTRIBUTIVE", CorrectionHint = "Zapomniano pomnożyć -3 przez 2." },
-                        new() { Id = "s3", Text = "2x = 13", CorrectOrder = 3, IsErrorLine = false }
-                    }
-                }),
-                _ => AtlasDataService.SerializePayload(new MultipleChoiceWithErrorTagsPayloadDto
-                {
-                    AllowMultipleCorrect = false,
-                    Options = new List<MultipleChoiceOptionDto>
-                    {
-                        new() { Key = "A", Text = "Poprawna odpowiedź", IsCorrect = true },
-                        new() { Key = "B", Text = "Błąd znaku", IsCorrect = false, ErrorTag = "ERR_SIGN", Feedback = "Sprawdź znak przy przenoszeniu na drugą stronę." },
-                        new() { Key = "C", Text = "Błąd wzoru skróconego mnożenia", IsCorrect = false, ErrorTag = "ERR_FORMULA" },
-                        new() { Key = "D", Text = "Błąd rachunkowy", IsCorrect = false, ErrorTag = "ERR_ARITHMETIC" }
-                    }
-                })
-            };
+            TaskPayloadJsonBox.Text = BuildDefaultPayloadTemplate(GetSelectedTaskFormat());
         }
 
         private void SaveMissionTask_Click(object sender, RoutedEventArgs e)
@@ -1374,11 +1441,19 @@ namespace GradebookApp
                 OrderIndex = (_selectedMission.Tasks?.Count ?? 0) + 1
             };
 
+            var selectedFormat = GetSelectedTaskFormat();
             model.MissionId = _selectedMission.Id;
-            model.TaskFormat = (MissionTaskFormat)GetComboTagInt(TaskFormatCombo, 3);
-            model.PdfTaskReference = string.IsNullOrWhiteSpace(TaskPdfRefBox.Text) ? null : TaskPdfRefBox.Text.Trim();
-            model.ExpectedAnswer = string.IsNullOrWhiteSpace(TaskExpectedAnswerBox.Text) ? null : TaskExpectedAnswerBox.Text.Trim();
-            model.NumericTolerance = double.TryParse(TaskToleranceBox.Text.Trim().Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double tol) ? tol : null;
+            model.TaskFormat = selectedFormat;
+            model.PdfTaskReference = selectedFormat == MissionTaskFormat.NotebookCheckpoint && !string.IsNullOrWhiteSpace(TaskPdfRefBox.Text)
+                ? TaskPdfRefBox.Text.Trim()
+                : null;
+            model.ExpectedAnswer = selectedFormat == MissionTaskFormat.NumericCheckpoint && !string.IsNullOrWhiteSpace(TaskExpectedAnswerBox.Text)
+                ? TaskExpectedAnswerBox.Text.Trim()
+                : null;
+            model.NumericTolerance = selectedFormat == MissionTaskFormat.NumericCheckpoint &&
+                double.TryParse(TaskToleranceBox.Text.Trim().Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double tol)
+                ? tol
+                : null;
             model.Prompt = TaskPromptBox.Text.Trim();
             model.PayloadJson = string.IsNullOrWhiteSpace(TaskPayloadJsonBox.Text) ? null : TaskPayloadJsonBox.Text.Trim();
             model.HintLevel1_Direction = string.IsNullOrWhiteSpace(TaskHint1Box.Text) ? null : TaskHint1Box.Text.Trim();
@@ -1450,6 +1525,13 @@ namespace GradebookApp
                 .GroupBy(a => a.StudentId)
                 .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.CompletedAt).ToList());
 
+            var embersByStudent = _atlasService.GetClassStudentEmbers(sc.Id)
+                .ToDictionary(e => e.StudentId);
+
+            var trapsByStudent = _atlasService.GetClassStudentErrorTraps(sc.Id)
+                .GroupBy(t => t.StudentId)
+                .ToDictionary(g => g.Key, g => g.ToList());
+
             using var db = new AppDbContext();
             var classStudents = db.Students
                 .Where(s => s.SchoolClassId == sc.Id)
@@ -1475,11 +1557,61 @@ namespace GradebookApp
                 classFlags.TryGetValue(st.Id, out var stFlags);
                 classDiscrepancies.TryGetValue(st.Id, out var stDiscrepancies);
                 arenasByStudent.TryGetValue(st.Id, out var stArenas);
+                embersByStudent.TryGetValue(st.Id, out var stEmber);
+                trapsByStudent.TryGetValue(st.Id, out var stTraps);
 
                 stRecons ??= new List<RetakeRecon>();
                 stFlags ??= new List<StudentTelemetryFlag>();
                 stDiscrepancies ??= new List<AtlasDataService.DiscrepancyInsight>();
                 stArenas ??= new List<ArenaSession>();
+                stTraps ??= new List<StudentErrorTrap>();
+
+                // Palenisko (Żar 2.0): punkty tygodniowe / suma + aktualny żar
+                string hearthDisplay = stEmber != null
+                    ? $"🔥 {stEmber.WeeklyHearthPoints:0.#} / {stEmber.TotalHearthPoints:0.#}"
+                    : "—";
+                string hearthTooltip = stEmber != null
+                    ? $"Palenisko (Żar 2.0 — ostatnia synchronizacja):\n• Punkty tygodniowe: {stEmber.WeeklyHearthPoints:0.#} pkt\n• Suma całkowita: {stEmber.TotalHearthPoints:0.#} pkt\n• Poziom żaru: {stEmber.EmberLevel:0.#} (optimum 70–130)\n• Czas w optimum łącznie: {stEmber.OptimalHoursTotal:0.#} h"
+                    : "Brak zsynchronizowanych danych Paleniska dla tego ucznia.";
+                Brush hearthBrush = stEmber == null
+                    ? mutedFg
+                    : stEmber.EmberLevel >= 70 && stEmber.EmberLevel <= 130
+                        ? readyFg
+                        : stEmber.EmberLevel > 0
+                            ? infoAmber
+                            : mutedFg;
+
+                // Bestiariusz 2.0: Krytyczne słabe punkty (Poziom 3 i Poziom 2) z liczbą nawrotów
+                var highRiskTraps = stTraps
+                    .Where(t => !t.IsTamed && (t.ThreatScore >= 60.0 || t.RelapseCount >= 2))
+                    .OrderByDescending(t => t.ThreatScore >= 85.0 || t.RelapseCount >= 2 ? 3 : 2)
+                    .ThenByDescending(t => t.ThreatScore)
+                    .ThenByDescending(t => t.RelapseCount)
+                    .ToList();
+
+                int level3Count = highRiskTraps.Count(t => t.ThreatScore >= 85.0 || t.RelapseCount >= 2);
+                int totalRelapses = highRiskTraps.Sum(t => t.RelapseCount);
+                string weakTrapsDisplay = !highRiskTraps.Any()
+                    ? "—"
+                    : level3Count > 0
+                        ? $"⚠ {highRiskTraps.Count} (Poz.3: {level3Count}{(totalRelapses > 0 ? $", nawr. ×{totalRelapses}" : "")})"
+                        : $"● {highRiskTraps.Count} (Poz.2{(totalRelapses > 0 ? $", nawr. ×{totalRelapses}" : "")})";
+
+                string weakTrapsTooltip = !highRiskTraps.Any()
+                    ? "Brak aktywnych słabych punktów Poziomu 2 lub 3."
+                    : "Słabe punkty Bestiariusza 2.0 (Poziom 2 i 3):\n" + string.Join("\n", highRiskTraps.Select(t =>
+                    {
+                        string lvlLabel = (t.ThreatScore >= 85.0 || t.RelapseCount >= 2) ? "Poz. 3 Krytyczny" : "Poz. 2 Nawyk";
+                        string rel = t.RelapseCount > 0 ? $" [Nawrót ×{t.RelapseCount}]" : "";
+                        int req = 3 + Math.Min(t.RelapseCount, 2);
+                        return $"• [{lvlLabel}] {t.DisplayLabel}{rel} — błędy: {Math.Max(t.LifetimeErrors, t.OccurrencesCount)}×, seria: {t.ConsecutiveCleanPasses}/{req}";
+                    }));
+
+                Brush weakTrapsBrush = !highRiskTraps.Any()
+                    ? mutedFg
+                    : level3Count > 0
+                        ? new SolidColorBrush(Color.FromRgb(252, 165, 165))
+                        : infoAmber;
 
                 var latestArena = stArenas.FirstOrDefault();
                 string latestArenaDisplay = latestArena != null
@@ -1575,6 +1707,14 @@ namespace GradebookApp
                     LatestArenaDisplay = latestArenaDisplay,
                     LatestArenaTooltip = latestArenaTooltip,
                     LatestArenaForeground = latestArenaBrush,
+                    HearthDisplay = hearthDisplay,
+                    HearthTooltip = hearthTooltip,
+                    HearthForeground = hearthBrush,
+                    WeakTrapsDisplay = weakTrapsDisplay,
+                    WeakTrapsTooltip = weakTrapsTooltip,
+                    WeakTrapsForeground = weakTrapsBrush,
+                    Ember = stEmber,
+                    ErrorTraps = stTraps,
                     StoredFlags = stFlags,
                     Discrepancies = stDiscrepancies,
                     Recons = stRecons,
@@ -1727,6 +1867,127 @@ namespace GradebookApp
             root.Children.Add(header);
 
             var body = new StackPanel();
+
+            // Sekcja 0: Palenisko (Żar 2.0) oraz Krytyczne słabe punkty (Bestiariusz 2.0 — Poziom 2 i 3)
+            body.Children.Add(new TextBlock
+            {
+                Text = "🔥 Palenisko (Żar 2.0 — regularność)",
+                FontSize = 13.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(Color.FromRgb(255, 183, 77)),
+                Margin = new Thickness(0, 0, 0, 6)
+            });
+
+            if (row.Ember == null)
+            {
+                body.Children.Add(new TextBlock
+                {
+                    Text = "Brak zsynchronizowanych danych Paleniska dla tego ucznia.",
+                    FontSize = 12,
+                    Foreground = new SolidColorBrush(Color.FromRgb(150, 150, 150)),
+                    Margin = new Thickness(0, 0, 0, 10)
+                });
+            }
+            else
+            {
+                var emb = row.Ember;
+                string zoneText = emb.EmberLevel <= 0.01
+                    ? "Popiół"
+                    : emb.EmberLevel > 200
+                        ? "Przeładowane Palenisko"
+                        : emb.EmberLevel > 130
+                            ? "Mocny Płomień"
+                            : emb.EmberLevel >= 70
+                                ? "Optymalny Żar (70–130)"
+                                : emb.ReachedOptimalSinceZero ? "Przygasa" : "Rozpalanie";
+
+                body.Children.Add(new Border
+                {
+                    Background = new SolidColorBrush(Color.FromRgb(37, 37, 38)),
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(140, 105, 50)),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(10),
+                    Margin = new Thickness(0, 0, 0, 10),
+                    Child = new TextBlock
+                    {
+                        Text = $"Stan: {zoneText} (Żar: {emb.EmberLevel:0.#})  •  Ten tydzień: {emb.WeeklyHearthPoints:0.#} pkt  •  Suma ogólna: {emb.TotalHearthPoints:0.#} pkt\nCzas w strefie optymalnej łącznie: {emb.OptimalHoursTotal:0.#} h  •  Ostatni opał: {(emb.LastFuelAt.HasValue ? emb.LastFuelAt.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm") : "—")}",
+                        FontSize = 12,
+                        Foreground = new SolidColorBrush(Color.FromRgb(230, 230, 230)),
+                        TextWrapping = TextWrapping.Wrap
+                    }
+                });
+            }
+
+            body.Children.Add(new TextBlock
+            {
+                Text = "🎯 Krytyczne słabe punkty (Bestiariusz 2.0 — Poziom 2 i 3)",
+                FontSize = 13.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(Color.FromRgb(252, 165, 165)),
+                Margin = new Thickness(0, 2, 0, 6)
+            });
+
+            var criticalAndHabitTraps = row.ErrorTraps
+                .Where(t => !t.IsTamed && (t.ThreatScore >= 60.0 || t.RelapseCount >= 2))
+                .OrderByDescending(t => t.ThreatScore >= 85.0 || t.RelapseCount >= 2 ? 3 : 2)
+                .ThenByDescending(t => t.ThreatScore)
+                .ThenByDescending(t => t.RelapseCount)
+                .ToList();
+
+            if (!criticalAndHabitTraps.Any())
+            {
+                body.Children.Add(new TextBlock
+                {
+                    Text = "Brak aktywnych słabych punktów Poziomu 2 lub 3.",
+                    FontSize = 12,
+                    Foreground = new SolidColorBrush(Color.FromRgb(150, 150, 150)),
+                    Margin = new Thickness(0, 0, 0, 12)
+                });
+            }
+            else
+            {
+                foreach (var trap in criticalAndHabitTraps)
+                {
+                    bool isLevel3 = trap.ThreatScore >= 85.0 || trap.RelapseCount >= 2;
+                    int requiredPasses = 3 + Math.Min(trap.RelapseCount, 2);
+                    int lifetime = Math.Max(trap.LifetimeErrors, trap.OccurrencesCount);
+                    string levelTitle = isLevel3 ? "Poziom 3 • Krytyczny słaby punkt" : "Poziom 2 • Utrwalony nawyk";
+                    string relapsePart = trap.RelapseCount > 0 ? $"  •  Nawrót ×{trap.RelapseCount}" : "";
+                    string compPart = trap.Competency != null ? $"  •  Kompetencja: [{trap.Competency.Code}] {trap.Competency.Name}" : "";
+
+                    var trapCard = new Border
+                    {
+                        Background = new SolidColorBrush(isLevel3 ? Color.FromRgb(56, 26, 30) : Color.FromRgb(50, 36, 24)),
+                        BorderBrush = new SolidColorBrush(isLevel3 ? Color.FromRgb(220, 76, 100) : Color.FromRgb(217, 119, 6)),
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(6),
+                        Padding = new Thickness(9),
+                        Margin = new Thickness(0, 0, 0, 6)
+                    };
+                    var tst = new StackPanel();
+                    tst.Children.Add(new TextBlock
+                    {
+                        Text = $"[{levelTitle}] {trap.DisplayLabel} ({trap.ErrorTag}){relapsePart}",
+                        FontWeight = FontWeights.Bold,
+                        FontSize = 12,
+                        Foreground = isLevel3
+                            ? new SolidColorBrush(Color.FromRgb(254, 202, 202))
+                            : new SolidColorBrush(Color.FromRgb(253, 230, 138)),
+                        TextWrapping = TextWrapping.Wrap
+                    });
+                    tst.Children.Add(new TextBlock
+                    {
+                        Text = $"Łączna liczba błędów: {lifetime}×  •  Postęp oswajania: {trap.ConsecutiveCleanPasses}/{requiredPasses}{compPart}",
+                        FontSize = 11.5,
+                        Foreground = new SolidColorBrush(Color.FromRgb(200, 200, 200)),
+                        TextWrapping = TextWrapping.Wrap,
+                        Margin = new Thickness(0, 3, 0, 0)
+                    });
+                    trapCard.Child = tst;
+                    body.Children.Add(trapCard);
+                }
+            }
 
             // Sekcja 1: Rekonesans Poprawkowy
             body.Children.Add(new TextBlock

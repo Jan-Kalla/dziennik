@@ -56,6 +56,8 @@ namespace GradebookApp
                 {
                     var (added, msg) = await syncService.FetchAndApplyRetakeSignupsAsync();
                     LoadData();
+                    (Owner as MainWindow)?.RefreshGlobalCalendar();
+                    (Owner as MainWindow)?.MainLessonTabControl?.RefreshDailyView();
                     if (!silent && added > 0)
                     {
                         MessageBox.Show($"Pobrano {added} nowych zgłoszeń z chmury!", "Zapisy na poprawy", MessageBoxButton.OK, MessageBoxImage.Information);

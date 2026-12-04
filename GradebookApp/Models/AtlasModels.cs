@@ -540,7 +540,7 @@ namespace GradebookApp
         public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     }
 
-    /// <summary>Niepękający Żar — ciągłość pracy ucznia (0–100, stopniowe przygasanie bez resetu o północy).</summary>
+    /// <summary>Żar 2.0 (Model Paleniska) — ciągłość pracy ucznia bez górnego limitu i bez karania za przerwy.</summary>
     public class StudentEmber
     {
         public int Id { get; set; }
@@ -549,13 +549,24 @@ namespace GradebookApp
         public int StudentId { get; set; }
         public Student Student { get; set; } = null!;
 
-        public int EmberLevel { get; set; }
+        /// <summary>Aktualny poziom żaru (double >= 0, brak górnego limitu; strefa optymalna: 70–130).</summary>
+        public double EmberLevel { get; set; }
         public DateTime? LastHonestSessionAt { get; set; }
         public int ActiveDaysCount { get; set; }
+
+        // Żar 2.0 — fizyka Paleniska i rankingi regularności
+        public DateTime? LastFuelAt { get; set; }
+        public DateTime LastEvaluatedAt { get; set; } = DateTime.UtcNow;
+        public bool ReachedOptimalSinceZero { get; set; }
+        public double WeeklyHearthPoints { get; set; }
+        public DateTime? WeeklyHearthWeekStart { get; set; }
+        public double TotalHearthPoints { get; set; }
+        public double OptimalHoursTotal { get; set; }
+
         public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     }
 
-    /// <summary>Bestiariusz pomyłek — powtarzające się pułapki ucznia (widoczne po OccurrencesCount >= 2, oswajane po 3 poprawnych przejściach).</summary>
+    /// <summary>Bestiariusz 2.0 — inteligentny system słabych punktów z ukrytym ThreatScore (0–100) i pamięcią nawrotów.</summary>
     public class StudentErrorTrap
     {
         public int Id { get; set; }
@@ -575,6 +586,14 @@ namespace GradebookApp
         public bool IsTamed { get; set; }
         public DateTime LastTriggeredAt { get; set; } = DateTime.UtcNow;
         public DateTime? LastTamedAttemptAt { get; set; }
+
+        // Bestiariusz 2.0 — ThreatScore i pamięć nawrotów
+        public double ThreatScore { get; set; }
+        public int LifetimeErrors { get; set; }
+        public int RelapseCount { get; set; }
+        public int ConsecutiveCleanPasses { get; set; }
+        public bool WasEverActive { get; set; }
+
         public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     }
 

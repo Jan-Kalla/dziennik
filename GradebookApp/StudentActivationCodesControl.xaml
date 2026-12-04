@@ -6,12 +6,13 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <!-- NAGŁÓWEK -->
-        <Border Grid.Row="0" Background="#252526" BorderBrush="#3F3F46" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,12">
+        <Border Grid.Row="0" Background="#252526" BorderBrush="#3F3F46" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,10">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -19,15 +20,59 @@
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="📱💻" FontSize="24" VerticalAlignment="Center" Margin="0,0,12,0"/>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                    <TextBlock Text="Zarządzanie kontami i urządzeniami uczniów (MatApp)" FontSize="16" FontWeight="Bold" Foreground="#00B0FF"/>
-                    <TextBlock Text="Generuj unikalne kody dla uczniów. Każdy uczeń może powiązać dokładnie 1 smartfon i 1 komputer. Wygenerowanie nowego kodu automatycznie unieważnia dotychczasowe powiązania."
+                    <TextBlock Text="Zarządzanie kontami i urządzeniami (MatApp)" FontSize="16" FontWeight="Bold" Foreground="#00B0FF"/>
+                    <TextBlock Text="Wygeneruj swój kod nauczyciela, aby zalogować się do MatApp i odbierać powiadomienia o poprawach, albo zarządzaj kodami uczniów (1 smartfon + 1 komputer na osobę)."
                                FontSize="11" Foreground="#AAAAAA" TextWrapping="Wrap" Margin="0,2,0,0"/>
                 </StackPanel>
             </Grid>
         </Border>
 
+        <!-- SEKCJA: KOD NAUCZYCIELA (MATAPP TRYB NAUCZYCIELA) -->
+        <Border Grid.Row="1" Background="#1E293B" BorderBrush="#0284C7" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Background="#0F172A" BorderBrush="#0369A1" BorderThickness="1" CornerRadius="8" Width="40" Height="40" Margin="0,0,12,0" VerticalAlignment="Center">
+                    <TextBlock Text="👨‍🏫" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="Konto Nauczyciela (MatApp)" FontSize="14" FontWeight="Bold" Foreground="#38BDF8" VerticalAlignment="Center"/>
+                        <Border Background="#0C4A6E" CornerRadius="4" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="POWIADOMIENIA O POPRAWACH" FontSize="9" FontWeight="Bold" Foreground="#7DD3FC"/>
+                        </Border>
+                    </StackPanel>
+                    <TextBlock x:Name="TeacherStatusTextBlock" Text="Sprawdzanie statusu konta nauczyciela..." FontSize="11" Foreground="#CBD5E1" Margin="0,3,0,0"/>
+                    <TextBlock x:Name="TeacherDevicesTextBlock" Text="" FontSize="10" Foreground="#94A3B8" Margin="0,1,0,0"/>
+                </StackPanel>
+
+                <!-- RAMKA Z KODEM NAUCZYCIELA -->
+                <Border Grid.Column="2" Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="0,0,10,0" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="TeacherCodeTextBlock" Text="Brak kodu" FontFamily="Consolas" FontSize="15" FontWeight="Bold" Foreground="#22D3EE" VerticalAlignment="Center"/>
+                        <Button x:Name="CopyTeacherCodeBtn" Content="Kopiuj" Click="CopyTeacherCode_Click" Height="24" Padding="9,0" Margin="10,0,0,0"
+                                FontSize="11" Background="#1E3A34" Foreground="#80CBC4" BorderBrush="#4DB6AC" Cursor="Hand" IsEnabled="False"
+                                ToolTip="Skopiuj kod aktywacyjny nauczyciela do schowka"/>
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="GenerateTeacherCodeBtn" Content="⚡ Wygeneruj mój kod" Click="GenerateTeacherCode_Click"
+                            Height="32" Padding="14,0" Background="#0284C7" Foreground="White" BorderThickness="0"
+                            FontWeight="SemiBold" FontSize="12" Cursor="Hand"
+                            ToolTip="Wygeneruj osobisty kod nauczyciela do logowania w aplikacji MatApp"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
         <!-- KONTROLKI WYBORU KLASY I AKCJI -->
-        <Border Grid.Row="1" Background="#2D2D30" BorderBrush="#3F3F46" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,10">
+        <Border Grid.Row="2" Background="#2D2D30" BorderBrush="#3F3F46" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,10">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -52,7 +97,7 @@
         </Border>
 
         <!-- TABELA KODÓW UCZNIÓW -->
-        <DataGrid Grid.Row="2" x:Name="CodesDataGrid" AutoGenerateColumns="False" CanUserAddRows="False"
+        <DataGrid Grid.Row="3" x:Name="CodesDataGrid" AutoGenerateColumns="False" CanUserAddRows="False"
                   Background="#252526" RowBackground="#1E1E1E" AlternatingRowBackground="#252526"
                   BorderBrush="#3F3F46" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#333337"
                   HeadersVisibility="Column" SelectionMode="Single" SelectionUnit="FullRow">
@@ -139,7 +184,7 @@
         </DataGrid>
 
         <!-- PASEK DOLNY / EKSPORT -->
-        <Border Grid.Row="3" Background="#252526" BorderBrush="#3F3F46" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,10,0,0">
+        <Border Grid.Row="4" Background="#252526" BorderBrush="#3F3F46" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,10,0,0">
             <Grid>
                 <TextBlock x:Name="StatusTextBlock" Text="Wybierz klasę, aby zarządzać kodami." Foreground="#888888" VerticalAlignment="Center"/>
 

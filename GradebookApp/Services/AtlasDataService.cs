@@ -801,7 +801,8 @@ namespace GradebookApp.Services
                 .Include(p => p.UnitRegion)
                 .Include(p => p.ChapterZone)
                 .Include(p => p.TopicOutpost)
-                .Include(p => p.Competency);
+                .Include(p => p.Competency)
+                .Include(p => p.TopicFile);
 
             if (schoolClassId.HasValue)
             {
@@ -813,6 +814,55 @@ namespace GradebookApp.Services
             }
 
             return query.OrderByDescending(p => p.CreatedAt).ToList();
+        }
+
+        /// <summary>
+        /// Odnajduje lokalną ścieżkę pliku PDF na dysku na podstawie PdfMaterial.LocalFilePath,
+        /// powiązanego TopicFile.FilePath oraz nazwy pliku (przez PdfFileResolver).
+        /// </summary>
+        public static string? ResolveLocalPdfPath(PdfMaterial pdf)
+        {
+            if (pdf == null) return null;
+
+            string? resolved = PdfFileResolver.ResolvePdfPath(pdf.LocalFilePath, pdf.FileName);
+            if (!string.IsNullOrWhiteSpace(resolved) && System.IO.File.Exists(resolved))
+            {
+                return resolved;
+            }
+
+            if (pdf.TopicFile != null)
+            {
+                resolved = PdfFileResolver.ResolvePdfPath(
+                    pdf.TopicFile.FilePath,
+                    !string.IsNullOrWhiteSpace(pdf.TopicFile.FileName) ? pdf.TopicFile.FileName : pdf.FileName);
+                if (!string.IsNullOrWhiteSpace(resolved) && System.IO.File.Exists(resolved))
+                {
+                    return resolved;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Lekkie, bezpieczne oszacowanie liczby stron w pliku PDF (używane, gdy PageCount nie było jeszcze ustawione).
+        /// </summary>
+        public static int? EstimatePdfPageCount(byte[] pdfBytes)
+        {
+            if (pdfBytes == null || pdfBytes.Length == 0) return null;
+            try
+            {
+                string latin1 = System.Text.Encoding.Latin1.GetString(pdfBytes);
+                var matches = System.Text.RegularExpressions.Regex.Matches(
+                    latin1,
+                    @"/Type\s*/Page(?![a-zA-Z])",
+                    System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+                return matches.Count > 0 ? matches.Count : null;
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         public PdfMaterial SavePdfMaterial(PdfMaterial pdf)
@@ -1281,14 +1331,44 @@ namespace GradebookApp.Services
             return _db.StudentEmbers.FirstOrDefault(x => x.StudentId == studentId);
         }
 
+        public List<StudentEmber> GetClassStudentEmbers(int schoolClassId)
+        {
+            _db.ChangeTracker.Clear();
+            return _db.StudentEmbers
+                .Include(x => x.Student)
+                .Where(x => x.Student.SchoolClassId == schoolClassId)
+                .ToList();
+        }
+
         public List<StudentErrorTrap> GetStudentErrorTraps(int studentId, bool visibleInBestiaryOnly = true)
         {
             _db.ChangeTracker.Clear();
             IQueryable<StudentErrorTrap> q = _db.StudentErrorTraps
                 .Include(x => x.Competency)
                 .Where(x => x.StudentId == studentId);
-            if (visibleInBestiaryOnly) q = q.Where(x => x.OccurrencesCount >= 2);
-            return q.OrderBy(x => x.IsTamed).ThenByDescending(x => x.OccurrencesCount).ToList();
+            if (visibleInBestiaryOnly)
+            {
+                q = q.Where(x => x.ThreatScore >= 35.0 || x.WasEverActive || x.OccurrencesCount >= 2 || x.IsTamed);
+            }
+            return q
+                .OrderBy(x => x.IsTamed)
+                .ThenByDescending(x => x.ThreatScore)
+                .ThenByDescending(x => x.RelapseCount)
+                .ThenByDescending(x => x.OccurrencesCount)
+                .ToList();
+        }
+
+        public List<StudentErrorTrap> GetClassStudentErrorTraps(int schoolClassId)
+        {
+            _db.ChangeTracker.Clear();
+            return _db.StudentErrorTraps
+                .Include(x => x.Student)
+                .Include(x => x.Competency)
+                .Where(x => x.Student.SchoolClassId == schoolClassId)
+                .OrderBy(x => x.IsTamed)
+                .ThenByDescending(x => x.ThreatScore)
+                .ThenByDescending(x => x.RelapseCount)
+                .ToList();
         }
 
         public RetakeRecon SaveRetakeRecon(RetakeRecon recon)

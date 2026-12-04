@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +16,8 @@ namespace GradebookApp.Services
         public int OrderIndexesSynced { get; set; }
         public int CatalogUpserted { get; set; }
         public int CatalogDeleted { get; set; }
+        public int PdfsUploaded { get; set; }
+        public int PdfsStorageDeleted { get; set; }
         public int AttemptsPulled { get; set; }
         public int StatesPulled { get; set; }
         public int FrozenStatesPushed { get; set; }
@@ -29,7 +33,7 @@ namespace GradebookApp.Services
         public int DuplicateRegionsCleaned { get; set; }
 
         public override string ToString() =>
-            $"Atlas sync: kolejność Rozkładu ({OrderIndexesSynced}), oczyszczone duplikaty ({DuplicateRegionsCleaned}), katalog (+{CatalogUpserted}/-{CatalogDeleted}), podejścia (↓{AttemptsPulled}), " +
+            $"Atlas sync: kolejność Rozkładu ({OrderIndexesSynced}), oczyszczone duplikaty ({DuplicateRegionsCleaned}), katalog (+{CatalogUpserted}/-{CatalogDeleted}), PDF Storage (↑{PdfsUploaded}/-{PdfsStorageDeleted}), podejścia (↓{AttemptsPulled}), " +
             $"stany kompetencji (↓{StatesPulled}/zamrożenia ↑{FrozenStatesPushed}), RODO ({RankingSettingsSynced}), snapshoty (↓{WeeklySnapshotsPulled}), " +
             $"Rekonesans (gen. {RetakeReconsGenerated}/sync {RetakeReconsSynced}), Heatmapa (↓{MarginHeatmapRowsPulled}), flagi (↓{TelemetryFlagsPulled}), " +
             $"Ekspedycje (↑{ExpeditionsSynced}), Arena Bossa (↓{ArenaSessionsPulled}).";
@@ -42,7 +46,10 @@ namespace GradebookApp.Services
     /// </summary>
     public class CloudAtlasSyncService
     {
+        public const string AtlasPdfBucketName = "atlas-pdfs";
+
         private readonly Supabase.Client _client;
+        private bool _pdfBucketChecked;
 
         public CloudAtlasSyncService(Supabase.Client client)
         {
@@ -106,6 +113,7 @@ namespace GradebookApp.Services
                 .Include(p => p.TopicOutpost)
                 .Include(p => p.Competency)
                 .Include(p => p.SchoolClass)
+                .Include(p => p.TopicFile)
                 .ToList();
             var localMissions = db.Missions
                 .Include(m => m.TopicOutpost)
@@ -181,45 +189,115 @@ namespace GradebookApp.Services
                 summary.CatalogUpserted += cloudTopics.Count;
             }
 
-            // 1.4. Competencies
-            var cloudCompetencies = localCompetencies.Select(c => new CloudAtlasCompetency
+            // 1.4. Competencies (uzgadniamy SyncId po unikalnym polu code, aby stara baza SQLite nie powodowała 23505)
+            bool syncIdsReconciled = false;
+            var remoteCompRes = await _client.From<CloudAtlasCompetency>().Get();
+            var remoteCompByCode = (remoteCompRes.Models ?? new List<CloudAtlasCompetency>())
+                .Where(r => !string.IsNullOrWhiteSpace(r.Code))
+                .GroupBy(r => r.Code.Trim(), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+            var usedLocalCompSyncIds = localCompetencies.Select(c => c.SyncId).ToHashSet();
+            foreach (var c in localCompetencies)
             {
-                Id = c.SyncId,
-                LocalId = c.Id,
-                Code = c.Code,
-                Name = c.Name,
-                Description = c.Description,
-                TopicOutpostId = c.TopicOutpost.SyncId,
-                DifficultyLevel = (int)c.DifficultyLevel,
-                IsExamPriority = c.IsExamPriority,
-                CreatedAt = ToUtc(c.CreatedAt),
-                UpdatedAt = ToUtc(c.UpdatedAt)
-            }).ToList();
+                if (string.IsNullOrWhiteSpace(c.Code)) continue;
+                if (remoteCompByCode.TryGetValue(c.Code.Trim(), out var remoteComp) && remoteComp.Id != c.SyncId)
+                {
+                    if (!usedLocalCompSyncIds.Contains(remoteComp.Id))
+                    {
+                        usedLocalCompSyncIds.Remove(c.SyncId);
+                        c.SyncId = remoteComp.Id;
+                        usedLocalCompSyncIds.Add(c.SyncId);
+                        syncIdsReconciled = true;
+                    }
+                    else
+                    {
+                        await _client.From<CloudAtlasCompetency>().Where(x => x.Id == remoteComp.Id).Delete();
+                    }
+                }
+            }
+            if (syncIdsReconciled)
+            {
+                db.SaveChanges();
+                syncIdsReconciled = false;
+            }
+
+            var cloudCompetencies = localCompetencies
+                .GroupBy(c => (c.Code ?? "").Trim(), StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.OrderByDescending(x => x.UpdatedAt).First())
+                .Select(c => new CloudAtlasCompetency
+                {
+                    Id = c.SyncId,
+                    LocalId = c.Id,
+                    Code = c.Code,
+                    Name = c.Name,
+                    Description = c.Description,
+                    TopicOutpostId = c.TopicOutpost.SyncId,
+                    DifficultyLevel = (int)c.DifficultyLevel,
+                    IsExamPriority = c.IsExamPriority,
+                    CreatedAt = ToUtc(c.CreatedAt),
+                    UpdatedAt = ToUtc(c.UpdatedAt)
+                }).ToList();
             if (cloudCompetencies.Any())
             {
                 await _client.From<CloudAtlasCompetency>().Upsert(cloudCompetencies);
                 summary.CatalogUpserted += cloudCompetencies.Count;
             }
 
-            // 1.5. WrittenWorkTaskCompetencies (M:N)
-            var cloudTaskLinks = localTaskLinks.Select(x => new CloudAtlasWrittenWorkTaskCompetency
+            // 1.5. WrittenWorkTaskCompetencies (M:N, unikalne po (cloud_task_id, competency_id))
+            var remoteTaskLinksRes = await _client.From<CloudAtlasWrittenWorkTaskCompetency>().Get();
+            var remoteTaskLinkByKey = (remoteTaskLinksRes.Models ?? new List<CloudAtlasWrittenWorkTaskCompetency>())
+                .GroupBy(r => (r.CloudTaskId, r.CompetencyId))
+                .ToDictionary(g => g.Key, g => g.First());
+
+            var usedLocalLinkSyncIds = localTaskLinks.Select(x => x.SyncId).ToHashSet();
+            foreach (var link in localTaskLinks)
             {
-                Id = x.SyncId,
-                LocalId = x.Id,
-                CloudTaskId = x.WrittenWorkTaskId,
-                CloudWorkId = x.WrittenWorkTask?.WrittenWorkId,
-                CompetencyId = x.Competency.SyncId,
-                DifficultyLevel = x.DifficultyLevel.HasValue ? (int)x.DifficultyLevel.Value : null,
-                IsPrimary = x.IsPrimary,
-                UpdatedAt = ToUtc(x.UpdatedAt)
-            }).ToList();
+                var key = ((long)link.WrittenWorkTaskId, link.Competency.SyncId);
+                if (remoteTaskLinkByKey.TryGetValue(key, out var remoteLink) && remoteLink.Id != link.SyncId)
+                {
+                    if (!usedLocalLinkSyncIds.Contains(remoteLink.Id))
+                    {
+                        usedLocalLinkSyncIds.Remove(link.SyncId);
+                        link.SyncId = remoteLink.Id;
+                        usedLocalLinkSyncIds.Add(link.SyncId);
+                        syncIdsReconciled = true;
+                    }
+                    else
+                    {
+                        await _client.From<CloudAtlasWrittenWorkTaskCompetency>().Where(x => x.Id == remoteLink.Id).Delete();
+                    }
+                }
+            }
+            if (syncIdsReconciled)
+            {
+                db.SaveChanges();
+                syncIdsReconciled = false;
+            }
+
+            var cloudTaskLinks = localTaskLinks
+                .GroupBy(x => (x.WrittenWorkTaskId, x.Competency.SyncId))
+                .Select(g => g.OrderByDescending(i => i.UpdatedAt).First())
+                .Select(x => new CloudAtlasWrittenWorkTaskCompetency
+                {
+                    Id = x.SyncId,
+                    LocalId = x.Id,
+                    CloudTaskId = x.WrittenWorkTaskId,
+                    CloudWorkId = x.WrittenWorkTask?.WrittenWorkId,
+                    CompetencyId = x.Competency.SyncId,
+                    DifficultyLevel = x.DifficultyLevel.HasValue ? (int)x.DifficultyLevel.Value : null,
+                    IsPrimary = x.IsPrimary,
+                    UpdatedAt = ToUtc(x.UpdatedAt)
+                }).ToList();
             if (cloudTaskLinks.Any())
             {
                 await _client.From<CloudAtlasWrittenWorkTaskCompetency>().Upsert(cloudTaskLinks);
                 summary.CatalogUpserted += cloudTaskLinks.Count;
             }
 
-            // 1.6. PdfMaterials
+            // 1.6. PdfMaterials — najpierw wgrywamy lokalne pliki .pdf do Supabase Storage (atlas-pdfs)
+            await EnsurePdfMaterialsUploadedToStorageAsync(db, localPdfs, summary);
+
             var cloudPdfs = localPdfs.Select(p => new CloudAtlasPdfMaterial
             {
                 Id = p.SyncId,
@@ -296,14 +374,49 @@ namespace GradebookApp.Services
                 summary.CatalogUpserted += cloudMissionTasks.Count;
             }
 
-            // 1.9. ClassRankingSettings (RODO policy per klasa)
-            var cloudClassRanking = localClassRanking
-                .Where(x => x.SchoolClass != null)
+            // 1.9. ClassRankingSettings (RODO policy per klasa — unikalne po class_name)
+            var remoteClassRankingRes = await _client.From<CloudAtlasClassRankingSettings>().Get();
+            var remoteRankingByClass = (remoteClassRankingRes.Models ?? new List<CloudAtlasClassRankingSettings>())
+                .Where(r => !string.IsNullOrWhiteSpace(r.ClassName))
+                .GroupBy(r => r.ClassName.Trim(), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+            var dedupedLocalClassRanking = localClassRanking
+                .Where(x => x.SchoolClass != null && !string.IsNullOrWhiteSpace(x.SchoolClass.Name))
+                .GroupBy(x => x.SchoolClass.Name.Trim(), StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.OrderByDescending(i => i.UpdatedAt).First())
+                .ToList();
+
+            var usedRankingSyncIds = dedupedLocalClassRanking.Select(x => x.SyncId).ToHashSet();
+            foreach (var item in dedupedLocalClassRanking)
+            {
+                string key = item.SchoolClass.Name.Trim();
+                if (remoteRankingByClass.TryGetValue(key, out var remoteRow) && remoteRow.Id != item.SyncId)
+                {
+                    if (!usedRankingSyncIds.Contains(remoteRow.Id))
+                    {
+                        usedRankingSyncIds.Remove(item.SyncId);
+                        item.SyncId = remoteRow.Id;
+                        usedRankingSyncIds.Add(item.SyncId);
+                        syncIdsReconciled = true;
+                    }
+                    else
+                    {
+                        await _client.From<CloudAtlasClassRankingSettings>().Where(x => x.Id == remoteRow.Id).Delete();
+                    }
+                }
+            }
+            if (syncIdsReconciled)
+            {
+                db.SaveChanges();
+            }
+
+            var cloudClassRanking = dedupedLocalClassRanking
                 .Select(x => new CloudAtlasClassRankingSettings
                 {
                     Id = x.SyncId,
                     LocalId = x.Id,
-                    ClassName = x.SchoolClass.Name,
+                    ClassName = x.SchoolClass.Name.Trim(),
                     AllowedPrivacyMode = (int)x.AllowedPrivacyMode,
                     IsRankingEnabled = x.IsRankingEnabled,
                     UpdatedAt = ToUtc(x.UpdatedAt)
@@ -317,12 +430,200 @@ namespace GradebookApp.Services
             // 1.10. Usuwanie z chmury rekordów katalogowych usuniętych przez nauczyciela (od liści do korzeni)
             summary.CatalogDeleted += await DeleteOrphansAsync<CloudAtlasMissionTask>(localMissionTasks.Select(x => x.SyncId).ToHashSet());
             summary.CatalogDeleted += await DeleteOrphansAsync<CloudAtlasMission>(localMissions.Select(x => x.SyncId).ToHashSet());
-            summary.CatalogDeleted += await DeleteOrphansAsync<CloudAtlasPdfMaterial>(localPdfs.Select(x => x.SyncId).ToHashSet());
+            summary.CatalogDeleted += await DeleteOrphanPdfMaterialsAsync(localPdfs.Select(x => x.SyncId).ToHashSet(), summary);
             summary.CatalogDeleted += await DeleteOrphansAsync<CloudAtlasWrittenWorkTaskCompetency>(localTaskLinks.Select(x => x.SyncId).ToHashSet());
             summary.CatalogDeleted += await DeleteOrphansAsync<CloudAtlasCompetency>(localCompetencies.Select(x => x.SyncId).ToHashSet());
             summary.CatalogDeleted += await DeleteOrphansAsync<CloudAtlasTopicOutpost>(localTopics.Select(x => x.SyncId).ToHashSet());
             summary.CatalogDeleted += await DeleteOrphansAsync<CloudAtlasChapterZone>(localChapters.Select(x => x.SyncId).ToHashSet());
             summary.CatalogDeleted += await DeleteOrphansAsync<CloudAtlasUnitRegion>(localRegions.Select(x => x.SyncId).ToHashSet());
+        }
+
+        private async Task EnsureAtlasPdfBucketExistsAsync()
+        {
+            if (_pdfBucketChecked) return;
+            _pdfBucketChecked = true;
+            try
+            {
+                var existing = await _client.Storage.GetBucket(AtlasPdfBucketName);
+                if (existing != null) return;
+            }
+            catch
+            {
+                // Bucket może jeszcze nie istnieć — spróbujemy utworzyć go niżej
+            }
+
+            try
+            {
+                await _client.Storage.CreateBucket(AtlasPdfBucketName, new Supabase.Storage.BucketUpsertOptions
+                {
+                    Public = true,
+                    FileSizeLimit = "50MB",
+                    AllowedMimes = new List<string> { "application/pdf" }
+                });
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[CloudAtlasSync] Info przy weryfikacji bucketu '{AtlasPdfBucketName}': {ex.Message}");
+            }
+        }
+
+        private static string BuildPdfStoragePath(Guid pdfSyncId) => $"materials/{pdfSyncId:D}.pdf";
+
+        private static string ComputeShortSha256(byte[] data)
+        {
+            byte[] hash = SHA256.HashData(data);
+            return Convert.ToHexString(hash).ToLowerInvariant()[..12];
+        }
+
+        private static string? ExtractStorageObjectPathFromUrl(string? cloudStorageUrl)
+        {
+            if (string.IsNullOrWhiteSpace(cloudStorageUrl)) return null;
+            string clean = cloudStorageUrl.Split('#')[0].Split('?')[0].Trim();
+            string marker = $"/{AtlasPdfBucketName}/";
+            int idx = clean.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            if (idx >= 0)
+            {
+                string rel = clean[(idx + marker.Length)..].TrimStart('/');
+                return string.IsNullOrWhiteSpace(rel) ? null : Uri.UnescapeDataString(rel);
+            }
+            if (!clean.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+                !clean.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                return clean.TrimStart('/');
+            }
+            return null;
+        }
+
+        private async Task EnsurePdfMaterialsUploadedToStorageAsync(AppDbContext db, List<PdfMaterial> localPdfs, AtlasSyncSummary summary)
+        {
+            if (!localPdfs.Any()) return;
+
+            bool anyLocalUpdated = false;
+            var storageBucket = _client.Storage.From(AtlasPdfBucketName);
+
+            foreach (var pdf in localPdfs)
+            {
+                string? resolvedPath = AtlasDataService.ResolveLocalPdfPath(pdf);
+                if (string.IsNullOrWhiteSpace(resolvedPath) || !File.Exists(resolvedPath))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    byte[] fileBytes = await File.ReadAllBytesAsync(resolvedPath);
+                    if (fileBytes.Length == 0) continue;
+
+                    string shortHash = ComputeShortSha256(fileBytes);
+                    string storagePath = BuildPdfStoragePath(pdf.SyncId);
+
+                    bool alreadyUpToDate =
+                        !string.IsNullOrWhiteSpace(pdf.CloudStorageUrl) &&
+                        pdf.CloudStorageUrl.Contains($"/{AtlasPdfBucketName}/", StringComparison.OrdinalIgnoreCase) &&
+                        pdf.CloudStorageUrl.Contains($"v={shortHash}", StringComparison.OrdinalIgnoreCase);
+
+                    if (!alreadyUpToDate)
+                    {
+                        await EnsureAtlasPdfBucketExistsAsync();
+
+                        var uploadOptions = new Supabase.Storage.FileOptions
+                        {
+                            ContentType = "application/pdf",
+                            CacheControl = "3600",
+                            Upsert = true
+                        };
+
+                        await storageBucket.Upload(fileBytes, storagePath, uploadOptions);
+
+                        string publicUrl = storageBucket.GetPublicUrl(storagePath);
+                        string separator = publicUrl.Contains('?') ? "&" : "?";
+                        pdf.CloudStorageUrl = $"{publicUrl}{separator}v={shortHash}";
+                        pdf.UpdatedAt = DateTime.UtcNow;
+                        anyLocalUpdated = true;
+                        summary.PdfsUploaded++;
+                    }
+
+                    if (string.IsNullOrWhiteSpace(pdf.LocalFilePath) || !File.Exists(pdf.LocalFilePath))
+                    {
+                        pdf.LocalFilePath = resolvedPath;
+                        anyLocalUpdated = true;
+                    }
+
+                    if (!pdf.PageCount.HasValue || pdf.PageCount.Value <= 0)
+                    {
+                        int? estimatedPages = AtlasDataService.EstimatePdfPageCount(fileBytes);
+                        if (estimatedPages.HasValue)
+                        {
+                            pdf.PageCount = estimatedPages.Value;
+                            pdf.UpdatedAt = DateTime.UtcNow;
+                            anyLocalUpdated = true;
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[CloudAtlasSync] Ostrzeżenie uploadu PDF '{pdf.Title}' ({resolvedPath}): {ex.Message}");
+                }
+            }
+
+            if (anyLocalUpdated)
+            {
+                db.SaveChanges();
+            }
+        }
+
+        /// <summary>
+        /// Usuwa binarny plik PDF powiązany z PdfMaterial z bucketu Supabase Storage (atlas-pdfs).
+        /// </summary>
+        public async Task<bool> DeletePdfFromStorageAsync(Guid pdfSyncId, string? cloudStorageUrl)
+        {
+            var candidatePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                BuildPdfStoragePath(pdfSyncId)
+            };
+
+            string? extracted = ExtractStorageObjectPathFromUrl(cloudStorageUrl);
+            if (!string.IsNullOrWhiteSpace(extracted))
+            {
+                candidatePaths.Add(extracted);
+            }
+
+            try
+            {
+                await _client.Storage.From(AtlasPdfBucketName).Remove(candidatePaths.ToList());
+                return true;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[CloudAtlasSync] Ostrzeżenie usuwania pliku PDF z Storage ({pdfSyncId}): {ex.Message}");
+                return false;
+            }
+        }
+
+        private async Task<int> DeleteOrphanPdfMaterialsAsync(HashSet<Guid> localSyncIds, AtlasSyncSummary summary)
+        {
+            var remoteResponse = await _client.From<CloudAtlasPdfMaterial>().Get();
+            var remoteModels = remoteResponse.Models;
+            if (remoteModels == null || !remoteModels.Any()) return 0;
+
+            int deleted = 0;
+            foreach (var remote in remoteModels)
+            {
+                if (!localSyncIds.Contains(remote.Id))
+                {
+                    if (await DeletePdfFromStorageAsync(remote.Id, remote.CloudStorageUrl))
+                    {
+                        summary.PdfsStorageDeleted++;
+                    }
+
+                    await _client
+                        .From<CloudAtlasPdfMaterial>()
+                        .Filter("id", Supabase.Postgrest.Constants.Operator.Equals, remote.Id.ToString())
+                        .Delete();
+                    deleted++;
+                }
+            }
+            return deleted;
         }
 
         private async Task<int> DeleteOrphansAsync<TCloud>(HashSet<Guid> localSyncIds) where TCloud : Supabase.Postgrest.Models.BaseModel, new()
@@ -661,7 +962,7 @@ namespace GradebookApp.Services
                 System.Diagnostics.Debug.WriteLine($"[CloudAtlasSync] Ostrzeżenie StudentPathOverrides: {ex.Message}");
             }
 
-            // 3.2. PULL: StudentEmber (Single Source of Truth: Supabase)
+            // 3.2. PULL: StudentEmber (Żar 2.0 / Palenisko — Single Source of Truth: Supabase)
             try
             {
                 var localEmbers = db.StudentEmbers.ToDictionary(e => e.StudentId);
@@ -677,9 +978,25 @@ namespace GradebookApp.Services
                         localEmbers[student.Id] = local;
                     }
                     local.SyncId = r.Id;
-                    local.EmberLevel = Math.Clamp(r.EmberLevel, 0, 100);
+                    local.EmberLevel = Math.Max(0.0, r.EmberLevel);
                     local.LastHonestSessionAt = ToUtc(r.LastHonestSessionAt);
                     local.ActiveDaysCount = Math.Max(0, r.ActiveDaysCount);
+                    local.LastFuelAt = ToUtc(r.LastFuelAt ?? r.LastHonestSessionAt);
+                    local.LastEvaluatedAt = ToUtc(r.LastEvaluatedAt ?? r.UpdatedAt);
+                    local.ReachedOptimalSinceZero = r.ReachedOptimalSinceZero || local.EmberLevel >= 70.0;
+                    local.WeeklyHearthPoints = Math.Max(0.0, r.WeeklyHearthPoints);
+                    local.WeeklyHearthWeekStart =
+                        !string.IsNullOrWhiteSpace(r.WeeklyHearthWeekStart) &&
+                        DateTime.TryParseExact(
+                            r.WeeklyHearthWeekStart.Trim().Substring(0, Math.Min(10, r.WeeklyHearthWeekStart.Trim().Length)),
+                            "yyyy-MM-dd",
+                            CultureInfo.InvariantCulture,
+                            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                            out var hWeekStart)
+                            ? hWeekStart
+                            : null;
+                    local.TotalHearthPoints = Math.Max(0.0, r.TotalHearthPoints);
+                    local.OptimalHoursTotal = Math.Max(0.0, r.OptimalHoursTotal);
                     local.UpdatedAt = ToUtc(r.UpdatedAt);
                     changed++;
                 }
@@ -690,7 +1007,7 @@ namespace GradebookApp.Services
                 System.Diagnostics.Debug.WriteLine($"[CloudAtlasSync] Ostrzeżenie StudentEmber: {ex.Message}");
             }
 
-            // 3.3. PULL: StudentErrorTraps (Bestiariusz — Single Source of Truth: Supabase)
+            // 3.3. PULL: StudentErrorTraps (Bestiariusz 2.0 — Single Source of Truth: Supabase)
             try
             {
                 var localTraps = db.StudentErrorTraps.ToDictionary(t => (t.StudentId, t.ErrorTag));
@@ -711,10 +1028,15 @@ namespace GradebookApp.Services
                     local.DisplayLabel = r.DisplayLabel;
                     local.CompetencyId = localCompId;
                     local.OccurrencesCount = Math.Max(0, r.OccurrencesCount);
-                    local.TamingStreak = Math.Clamp(r.TamingStreak, 0, 3);
+                    local.TamingStreak = Math.Max(0, r.TamingStreak);
                     local.IsTamed = r.IsTamed;
                     local.LastTriggeredAt = ToUtc(r.LastTriggeredAt);
                     local.LastTamedAttemptAt = ToUtc(r.LastTamedAttemptAt);
+                    local.ThreatScore = Math.Clamp(r.ThreatScore, 0.0, 100.0);
+                    local.LifetimeErrors = Math.Max(Math.Max(0, r.LifetimeErrors), local.OccurrencesCount);
+                    local.RelapseCount = Math.Max(0, r.RelapseCount);
+                    local.ConsecutiveCleanPasses = Math.Max(0, r.ConsecutiveCleanPasses);
+                    local.WasEverActive = r.WasEverActive || local.ThreatScore >= 35.0 || local.IsTamed;
                     local.UpdatedAt = ToUtc(r.UpdatedAt);
                     changed++;
                 }
@@ -960,19 +1282,54 @@ namespace GradebookApp.Services
                     .Where(e => e.SchoolClass != null && e.UnitRegion != null)
                     .ToList();
 
-                var cloudExpeditions = localExpeditions.Select(e => new CloudAtlasClassExpedition
+                // Uzgadniamy SyncId po kluczu naturalnym (class_name, unit_region_id), aby stara baza nie powodowała 23505
+                var remoteExpRes = await _client.From<CloudAtlasClassExpedition>().Get();
+                var remoteExpByKey = (remoteExpRes.Models ?? new List<CloudAtlasClassExpedition>())
+                    .Where(r => !string.IsNullOrWhiteSpace(r.ClassName))
+                    .GroupBy(r => (r.ClassName.Trim().ToLowerInvariant(), r.UnitRegionId))
+                    .ToDictionary(g => g.Key, g => g.First());
+
+                bool expReconciled = false;
+                var usedExpSyncIds = localExpeditions.Select(e => e.SyncId).ToHashSet();
+                foreach (var exp in localExpeditions)
                 {
-                    Id = e.SyncId,
-                    LocalId = e.Id,
-                    ClassName = e.SchoolClass.Name,
-                    UnitRegionId = e.UnitRegion.SyncId,
-                    Title = e.Title,
-                    TargetPercent = Math.Clamp(e.TargetPercent, 1, 100),
-                    DeadlineAt = ToUtc(e.DeadlineAt ?? e.UnitRegion.SummaryWrittenWork?.DateWritten),
-                    IsEnabled = e.IsEnabled,
-                    RewardBadgeLabel = e.RewardBadgeLabel,
-                    UpdatedAt = ToUtc(e.UpdatedAt)
-                }).ToList();
+                    var key = (exp.SchoolClass.Name.Trim().ToLowerInvariant(), exp.UnitRegion.SyncId);
+                    if (remoteExpByKey.TryGetValue(key, out var remoteExp) && remoteExp.Id != exp.SyncId)
+                    {
+                        if (!usedExpSyncIds.Contains(remoteExp.Id))
+                        {
+                            usedExpSyncIds.Remove(exp.SyncId);
+                            exp.SyncId = remoteExp.Id;
+                            usedExpSyncIds.Add(exp.SyncId);
+                            expReconciled = true;
+                        }
+                        else
+                        {
+                            await _client.From<CloudAtlasClassExpedition>().Where(x => x.Id == remoteExp.Id).Delete();
+                        }
+                    }
+                }
+                if (expReconciled)
+                {
+                    db.SaveChanges();
+                }
+
+                var cloudExpeditions = localExpeditions
+                    .GroupBy(e => (e.SchoolClass.Name.Trim().ToLowerInvariant(), e.UnitRegion.SyncId))
+                    .Select(g => g.OrderByDescending(i => i.UpdatedAt).First())
+                    .Select(e => new CloudAtlasClassExpedition
+                    {
+                        Id = e.SyncId,
+                        LocalId = e.Id,
+                        ClassName = e.SchoolClass.Name.Trim(),
+                        UnitRegionId = e.UnitRegion.SyncId,
+                        Title = e.Title,
+                        TargetPercent = Math.Clamp(e.TargetPercent, 1, 100),
+                        DeadlineAt = ToUtc(e.DeadlineAt ?? e.UnitRegion.SummaryWrittenWork?.DateWritten),
+                        IsEnabled = e.IsEnabled,
+                        RewardBadgeLabel = e.RewardBadgeLabel,
+                        UpdatedAt = ToUtc(e.UpdatedAt)
+                    }).ToList();
 
                 if (cloudExpeditions.Any())
                 {
